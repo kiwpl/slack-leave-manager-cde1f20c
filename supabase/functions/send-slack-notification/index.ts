@@ -1,3 +1,4 @@
+// v6 – a recorded sick day also tells managers and admins, in their app chat
 // v5 – vacation approval requests and reminders list who else is off those days
 // v4 – include morning off (end_day_portion "am") in all notification messages
 // v3 – spell out flexible time make-up plans in working hours, and retire the
@@ -153,6 +154,7 @@ Deno.serve(async (req) => {
       text: string;
       blocks?: unknown[];
       messageType: string;
+      sickDayNotice?: boolean;
     }> = [];
 
     switch (notification_type) {
@@ -235,6 +237,12 @@ Deno.serve(async (req) => {
             text: `*Your ${typeLabel} Has Been Approved!* ✅\nDate(s): ${dateRange}${request.requires_special_approval ? "\n_This request required special approval._" : ""}`,
             messageType: "approval_notification",
           });
+        }
+
+        // A sick day a manager records for someone is approved on the spot,
+        // so this is where the other managers and admins hear about it.
+        if (request.request_type === "sick" && request.approval_source === "system_auto_approved") {
+          messages.push(...(await sickDayNoticeMessages(supabase, request, employee)));
         }
 
         // The request is decided, so the Approve/Reject buttons still sitting
@@ -351,6 +359,12 @@ Deno.serve(async (req) => {
             text: `✅ Your ${typeLabel} (${dateRange}) has been auto-approved.`,
             messageType: "auto_approved_notification",
           });
+        }
+
+        // Nobody is asked to approve a sick day, so managers and admins are
+        // told here, the moment it is recorded.
+        if (request.request_type === "sick") {
+          messages.push(...(await sickDayNoticeMessages(supabase, request, employee)));
         }
         break;
       }
@@ -624,10 +638,12 @@ Deno.serve(async (req) => {
 
     // Send all messages
     const results = [];
+    let sickDayNoticeSent = false;
     for (const msg of messages) {
       if (testMode) {
         console.log(`[TEST MODE] Would send to ${msg.slackUserId}: ${msg.text}`);
         results.push({ slackUserId: msg.slackUserId, testMode: true });
+        if (msg.sickDayNotice) sickDayNoticeSent = true;
         continue;
       }
 
@@ -658,6 +674,7 @@ Deno.serve(async (req) => {
         );
       } else {
         console.log(`[slack-notify] Message sent to ${msg.slackUserId} ts=${slackData.ts}`);
+        if (msg.sickDayNotice) sickDayNoticeSent = true;
       }
 
       // Track the message (only when Slack accepted it — state must be 'active' or 'handled')
@@ -680,6 +697,9 @@ Deno.serve(async (req) => {
 
       results.push({ slackUserId: msg.slackUserId, ok: slackData.ok, error: slackData.error || null });
     }
+
+    // Managers have been told, so the morning check must not list it again.
+    if (sickDayNoticeSent) await rememberSickDayListed(supabase, request_id);
 
     return new Response(JSON.stringify({ success: true, results }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -839,6 +859,154 @@ async function alsoOffText(supabase: any, request: any): Promise<string> {
     : "";
 
   return `\n\n*Also off those days:*\n${lines.join("\n")}${busiestLine}`;
+}
+
+// ── A sick day was recorded ─────────────────────────────────────────
+// Nobody is asked to approve a sick day, so the only message used to go to the
+// person who was sick. Managers and admins now get the short "New this week"
+// message the morning check sends (supabase/functions/post-out-today), in
+// their Time Off Manager app chat, the moment the sick day is recorded.
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS_LONG = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+/** Today in Toronto as "YYYY-MM-DD". */
+function torontoToday(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Toronto",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+function weekdayOf(iso: string): number {
+  return new Date(`${iso}T12:00:00Z`).getUTCDay();
+}
+
+function addDaysIso(iso: string, n: number): string {
+  const d = new Date(`${iso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** The Monday of the week a day falls in. */
+function mondayOf(iso: string): string {
+  return addDaysIso(iso, -((weekdayOf(iso) + 6) % 7));
+}
+
+/** "2026-12-01" → "Tuesday, December 1" */
+function longDay(iso: string): string {
+  const d = new Date(`${iso}T12:00:00Z`);
+  return `${WEEKDAYS[d.getUTCDay()]}, ${MONTHS_LONG[d.getUTCMonth()]} ${d.getUTCDate()}`;
+}
+
+/**
+ * "*New this week · Tuesday, December 1*\n• Lydia L: Sick day, today"
+ * A half day reads "this morning" or "this afternoon". A sick day recorded for
+ * an earlier day names the day: "Monday" this week, "Friday, November 27"
+ * before that. Returns "" when the request has no date.
+ */
+function sickDayNoticeText(request: any, employeeName: string, today: string): string {
+  const start: string = request.start_date || request.sick_date || "";
+  const end: string = request.end_date || start;
+  if (!start) return "";
+
+  const monday = mondayOf(today);
+  const sunday = addDaysIso(monday, 6);
+  const label = (iso: string, part: "" | "am" | "pm") => {
+    if (iso === today) return part === "am" ? "this morning" : part === "pm" ? "this afternoon" : "today";
+    const base = iso >= monday && iso <= sunday ? WEEKDAYS[weekdayOf(iso)] : longDay(iso);
+    return part === "am" ? `${base} morning` : part === "pm" ? `${base} afternoon` : base;
+  };
+  const startPart = request.start_day_portion === "pm" ? "pm" : "";
+  const endPart = request.end_day_portion === "am" ? "am" : "";
+  const days = start === end
+    ? `Sick day, ${label(start, startPart || endPart)}`
+    : `Sick days from ${label(start, startPart)} until ${label(end, endPart)}`;
+
+  return `*New this week · ${longDay(today)}*\n• ${employeeName}: ${days}`;
+}
+
+/** One message for every active manager and admin with a Slack ID. */
+async function sickDayNoticeMessages(
+  supabase: any,
+  request: any,
+  employee: any
+): Promise<Array<{ slackUserId: string; text: string; messageType: string; sickDayNotice: boolean }>> {
+  const text = sickDayNoticeText(
+    request, employee.full_name || employee.email || "Someone", torontoToday()
+  );
+  if (!text) return [];
+
+  const { data: roleRows } = await supabase
+    .from("user_roles")
+    .select("user_id")
+    .in("role", ["manager", "admin", "superadmin"]);
+  const ids = [...new Set((roleRows ?? []).map((r: any) => r.user_id))];
+  if (ids.length === 0) return [];
+
+  const { data: people } = await supabase
+    .from("profiles")
+    .select("slack_user_id")
+    .in("id", ids)
+    .eq("status", "active");
+  const slackIds = [
+    ...new Set((people ?? []).map((p: any) => p.slack_user_id).filter(Boolean)),
+  ] as string[];
+
+  return slackIds.map((slackUserId) => ({
+    slackUserId,
+    text,
+    messageType: "auto_approved_notification",
+    sickDayNotice: true,
+  }));
+}
+
+/**
+ * The morning check keeps a list of who this week's messages already named
+ * (app_settings.out_today_week, written by post-out-today). Add this sick day
+ * to it so the next morning check does not announce it a second time.
+ *
+ * Only when this week's list has been started. Before Monday's "Off this
+ * week" message the list still belongs to last week, and starting a new one
+ * here would stop that message from going out.
+ */
+async function rememberSickDayListed(supabase: any, requestId: string): Promise<void> {
+  const { data: row } = await supabase
+    .from("app_settings")
+    .select("value")
+    .eq("key", "out_today_week")
+    .maybeSingle();
+
+  let state: { week: string; sent: string[] } | null = null;
+  try {
+    const saved = JSON.parse(row?.value || "{}");
+    if (saved && typeof saved.week === "string" && Array.isArray(saved.sent)) state = saved;
+  } catch {
+    // Unreadable value: leave it to the morning check.
+  }
+  if (!state || state.week !== mondayOf(torontoToday())) return;
+
+  const key = `t:${requestId}`;
+  if (state.sent.includes(key)) return;
+
+  const { error } = await supabase.from("app_settings").upsert(
+    [{
+      key: "out_today_week",
+      value: JSON.stringify({ week: state.week, sent: [...state.sent, key] }),
+      updated_at: new Date().toISOString(),
+    }],
+    { onConflict: "key" }
+  );
+  if (error) {
+    console.error("[slack-notify] Could not note the sick day for the morning check:", error);
+  }
 }
 
 // ── Working-hours helpers ───────────────────────────────────────────
