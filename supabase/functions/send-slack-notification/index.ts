@@ -907,7 +907,7 @@ function longDay(iso: string): string {
 }
 
 /**
- * "*New this week · Tuesday, December 1*\n• Lydia L: Sick day, today"
+ * "*New this week · Tuesday, December 1*\n• Sam Patel: Sick day, today"
  * A half day reads "this morning" or "this afternoon". A sick day recorded for
  * an earlier day names the day: "Monday" this week, "Friday, November 27"
  * before that. Returns "" when the request has no date.

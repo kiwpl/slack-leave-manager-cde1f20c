@@ -90,6 +90,6 @@ Frozen UI decisions. Do not change anything listed here unless Phil asks.
 - Search looks through what is shown: names, dates and reasons.
 
 ## 2026-12-01 · Sick day message right away (approved)
-- Added to round 5's mid-week rule: when a sick day is recorded (by the person, or by a manager for them), managers and admins get a short "New this week · <weekday, month day>" message in their Time Off Manager app chat right away. Example: "Lydia L: Sick day, today".
+- Added to round 5's mid-week rule: when a sick day is recorded (by the person, or by a manager for them), managers and admins get a short "New this week · <weekday, month day>" message in their Time Off Manager app chat right away. Example: "Sam Patel: Sick day, today".
 - A half day reads "Sick day, this morning" or "Sick day, this afternoon". A sick day recorded for an earlier day names the day: "Sick day, Monday" this week, "Sick day, Friday, November 27" before that. Several days read "Sick days from Monday until today".
 - The morning message does not repeat a sick day already sent this way. Monday's "Off this week" still lists it.
