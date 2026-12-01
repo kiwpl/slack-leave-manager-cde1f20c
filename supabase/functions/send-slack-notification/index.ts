@@ -8,8 +8,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
 interface NotificationPayload {
@@ -96,9 +95,7 @@ Deno.serve(async (req) => {
         .order("makeup_date");
 
       makeupPlanText = formatMakeupPlan(makeupEntries, request.makeup_plan);
-      makeupTotalHours = (makeupEntries ?? []).reduce(
-        (sum: number, e: any) => sum + Number(e.hours ?? 0), 0
-      );
+      makeupTotalHours = (makeupEntries ?? []).reduce((sum: number, e: any) => sum + Number(e.hours ?? 0), 0);
 
       dateRange =
         `${request.date_off} ${request.start_time?.slice(0, 5)} – ${request.end_time?.slice(0, 5)}` +
@@ -120,21 +117,20 @@ Deno.serve(async (req) => {
 
       isHalfDayPm = request.start_day_portion === "pm";
       const isHalfDayAm = request.end_day_portion === "am";
-      halfDayLabel = isHalfDayPm && isHalfDayAm
-        ? "Afternoon off first day, Morning off last day"
-        : isHalfDayPm
-          ? "Afternoon off"
-          : isHalfDayAm
-            ? "Morning off"
-            : "";
-      const halfDaySuffix = isHalfDayPm && isHalfDayAm
-        ? ` (${halfDayLabel})`
-        : halfDayLabel
-          ? ` (${halfDayLabel} - Half Day)`
-          : "";
-      dateRange = request.request_type === "vacation"
-        ? `${request.start_date} → ${request.end_date}${halfDaySuffix}`
-        : (request.sick_date || "N/A") + halfDaySuffix;
+      halfDayLabel =
+        isHalfDayPm && isHalfDayAm
+          ? "Afternoon off first day, Morning off last day"
+          : isHalfDayPm
+            ? "Afternoon off"
+            : isHalfDayAm
+              ? "Morning off"
+              : "";
+      const halfDaySuffix =
+        isHalfDayPm && isHalfDayAm ? ` (${halfDayLabel})` : halfDayLabel ? ` (${halfDayLabel} - Half Day)` : "";
+      dateRange =
+        request.request_type === "vacation"
+          ? `${request.start_date} → ${request.end_date}${halfDaySuffix}`
+          : (request.sick_date || "N/A") + halfDaySuffix;
       typeLabel = request.request_type === "vacation" ? "🏖️ Vacation" : "🤒 Sick Day";
       specialApprovalNote = request.requires_special_approval
         ? "\n⚠️ _(Requires special approval: within 30 days)_"
@@ -144,8 +140,7 @@ Deno.serve(async (req) => {
     const deciderId = request.approved_by_user_id || request.rejected_by_user_id;
     let deciderName = "a manager";
     if (deciderId) {
-      const { data: decider } = await supabase
-        .from("profiles").select("full_name").eq("id", deciderId).maybeSingle();
+      const { data: decider } = await supabase.from("profiles").select("full_name").eq("id", deciderId).maybeSingle();
       if (decider?.full_name) deciderName = decider.full_name;
     }
 
@@ -185,9 +180,7 @@ Deno.serve(async (req) => {
             .in("id", managerIds)
             .eq("status", "active");
 
-          const projectId = Deno.env.get("SUPABASE_URL")?.match(
-            /https:\/\/([^.]+)\./
-          )?.[1];
+          const projectId = Deno.env.get("SUPABASE_URL")?.match(/https:\/\/([^.]+)\./)?.[1];
 
           for (const mgr of managers || []) {
             if (!mgr.slack_user_id) continue;
@@ -249,8 +242,15 @@ Deno.serve(async (req) => {
         // in every manager's DM have to go — otherwise a second manager can
         // press them on a request that is already settled.
         await resolveApprovalMessages(
-          supabase, SLACK_BOT_TOKEN, request_id, employee.full_name,
-          typeLabel, dateRange, true, deciderName, testMode
+          supabase,
+          SLACK_BOT_TOKEN,
+          request_id,
+          employee.full_name,
+          typeLabel,
+          dateRange,
+          true,
+          deciderName,
+          testMode,
         );
         break;
       }
@@ -269,8 +269,15 @@ Deno.serve(async (req) => {
         // in every manager's DM have to go — otherwise a second manager can
         // press them on a request that is already settled.
         await resolveApprovalMessages(
-          supabase, SLACK_BOT_TOKEN, request_id, employee.full_name,
-          typeLabel, dateRange, false, deciderName, testMode
+          supabase,
+          SLACK_BOT_TOKEN,
+          request_id,
+          employee.full_name,
+          typeLabel,
+          dateRange,
+          false,
+          deciderName,
+          testMode,
         );
         break;
       }
@@ -341,12 +348,9 @@ Deno.serve(async (req) => {
               msg.slack_channel_or_dm_id,
               msg.slack_message_ts,
               `~${employee.full_name}'s ${typeLabel} request (${dateRange})~ — *Cancelled*`,
-              testMode
+              testMode,
             );
-            await supabase
-              .from("slack_message_tracking")
-              .update({ current_state: "cancelled" })
-              .eq("id", msg.id);
+            await supabase.from("slack_message_tracking").update({ current_state: "cancelled" }).eq("id", msg.id);
           }
         }
         break;
@@ -428,11 +432,16 @@ Deno.serve(async (req) => {
 
       case "flexible_time_request": {
         const { data: managerRoles } = await supabase
-          .from("user_roles").select("user_id").in("role", ["manager", "admin", "superadmin"]);
+          .from("user_roles")
+          .select("user_id")
+          .in("role", ["manager", "admin", "superadmin"]);
         if (managerRoles) {
           const managerIds = [...new Set(managerRoles.map((r) => r.user_id))];
           const { data: managers } = await supabase
-            .from("profiles").select("id, slack_user_id").in("id", managerIds).eq("status", "active");
+            .from("profiles")
+            .select("id, slack_user_id")
+            .in("id", managerIds)
+            .eq("status", "active");
           for (const mgr of managers || []) {
             if (!mgr.slack_user_id) continue;
             messages.push({
@@ -459,8 +468,20 @@ Deno.serve(async (req) => {
                   type: "actions",
                   block_id: `flex_approval_${request_id}`,
                   elements: [
-                    { type: "button", text: { type: "plain_text", text: "✅ Approve" }, style: "primary", action_id: "approve_flex_request", value: request_id },
-                    { type: "button", text: { type: "plain_text", text: "❌ Reject" }, style: "danger", action_id: "reject_flex_request", value: request_id },
+                    {
+                      type: "button",
+                      text: { type: "plain_text", text: "✅ Approve" },
+                      style: "primary",
+                      action_id: "approve_flex_request",
+                      value: request_id,
+                    },
+                    {
+                      type: "button",
+                      text: { type: "plain_text", text: "❌ Reject" },
+                      style: "danger",
+                      action_id: "reject_flex_request",
+                      value: request_id,
+                    },
                   ],
                 },
               ],
@@ -484,8 +505,15 @@ Deno.serve(async (req) => {
         // in every manager's DM have to go — otherwise a second manager can
         // press them on a request that is already settled.
         await resolveApprovalMessages(
-          supabase, SLACK_BOT_TOKEN, request_id, employee.full_name,
-          typeLabel, dateRange, true, deciderName, testMode
+          supabase,
+          SLACK_BOT_TOKEN,
+          request_id,
+          employee.full_name,
+          typeLabel,
+          dateRange,
+          true,
+          deciderName,
+          testMode,
         );
         break;
       }
@@ -504,19 +532,31 @@ Deno.serve(async (req) => {
         // in every manager's DM have to go — otherwise a second manager can
         // press them on a request that is already settled.
         await resolveApprovalMessages(
-          supabase, SLACK_BOT_TOKEN, request_id, employee.full_name,
-          typeLabel, dateRange, false, deciderName, testMode
+          supabase,
+          SLACK_BOT_TOKEN,
+          request_id,
+          employee.full_name,
+          typeLabel,
+          dateRange,
+          false,
+          deciderName,
+          testMode,
         );
         break;
       }
 
       case "flexible_time_incomplete": {
         const { data: managerRoles } = await supabase
-          .from("user_roles").select("user_id").in("role", ["manager", "admin", "superadmin"]);
+          .from("user_roles")
+          .select("user_id")
+          .in("role", ["manager", "admin", "superadmin"]);
         if (managerRoles) {
           const mgrIds = [...new Set(managerRoles.map((r) => r.user_id))];
           const { data: managers } = await supabase
-            .from("profiles").select("id, slack_user_id").in("id", mgrIds).eq("status", "active");
+            .from("profiles")
+            .select("id, slack_user_id")
+            .in("id", mgrIds)
+            .eq("status", "active");
           for (const mgr of managers || []) {
             if (!mgr.slack_user_id) continue;
             messages.push({
@@ -531,11 +571,16 @@ Deno.serve(async (req) => {
 
       case "flexible_time_reminder": {
         const { data: managerRoles } = await supabase
-          .from("user_roles").select("user_id").in("role", ["manager", "admin", "superadmin"]);
+          .from("user_roles")
+          .select("user_id")
+          .in("role", ["manager", "admin", "superadmin"]);
         if (managerRoles) {
           const mgrIds = [...new Set(managerRoles.map((r) => r.user_id))];
           const { data: managers } = await supabase
-            .from("profiles").select("id, slack_user_id").in("id", mgrIds).eq("status", "active");
+            .from("profiles")
+            .select("id, slack_user_id")
+            .in("id", mgrIds)
+            .eq("status", "active");
           for (const mgr of managers || []) {
             if (!mgr.slack_user_id) continue;
             messages.push({
@@ -550,10 +595,14 @@ Deno.serve(async (req) => {
 
       case "cancel_request_notification": {
         // Notify all managers — they must approve or deny the cancellation via Slack buttons
-        console.log(`[cancel-notify] Starting cancel_request_notification for request ${request_id} flexible=${flexible_time}`);
+        console.log(
+          `[cancel-notify] Starting cancel_request_notification for request ${request_id} flexible=${flexible_time}`,
+        );
 
         const { data: managerRoles, error: rolesError } = await supabase
-          .from("user_roles").select("user_id").in("role", ["manager", "admin", "superadmin"]);
+          .from("user_roles")
+          .select("user_id")
+          .in("role", ["manager", "admin", "superadmin"]);
 
         if (rolesError) {
           console.error("[cancel-notify] Error fetching manager roles:", rolesError);
@@ -564,23 +613,35 @@ Deno.serve(async (req) => {
           console.log(`[cancel-notify] Found ${managerIds.length} manager(s)`);
 
           const { data: managers } = await supabase
-            .from("profiles").select("id, slack_user_id, full_name").in("id", managerIds).eq("status", "active");
+            .from("profiles")
+            .select("id, slack_user_id, full_name")
+            .in("id", managerIds)
+            .eq("status", "active");
 
           const managersWithSlack = (managers || []).filter((m: any) => m.slack_user_id);
-          console.log(`[cancel-notify] Managers with Slack IDs: ${managersWithSlack.length} / ${(managers || []).length}`);
+          console.log(
+            `[cancel-notify] Managers with Slack IDs: ${managersWithSlack.length} / ${(managers || []).length}`,
+          );
 
           if (managersWithSlack.length === 0) {
-            console.warn("[cancel-notify] WARNING: No active managers have a Slack user ID configured. Notification cannot be sent.");
+            console.warn(
+              "[cancel-notify] WARNING: No active managers have a Slack user ID configured. Notification cannot be sent.",
+            );
           }
 
           // Look up approver name if request was previously approved
           let approvalLine = "";
           if (request.approved_by_user_id && request.approved_at) {
             const { data: approver } = await supabase
-              .from("profiles").select("full_name").eq("id", request.approved_by_user_id).single();
+              .from("profiles")
+              .select("full_name")
+              .eq("id", request.approved_by_user_id)
+              .single();
             if (approver) {
               const approvedDate = new Date(request.approved_at).toLocaleDateString("en-US", {
-                month: "short", day: "numeric", year: "numeric",
+                month: "short",
+                day: "numeric",
+                year: "numeric",
               });
               approvalLine = `\n*Original Approval:* Approved by ${approver.full_name} on ${approvedDate}`;
             }
@@ -590,7 +651,7 @@ Deno.serve(async (req) => {
           const reasonLine = cancelReason ? `\n*Reason:* ${cancelReason}` : "";
 
           const approveActionId = flexible_time ? "approve_flex_cancellation" : "approve_cancellation";
-          const denyActionId    = flexible_time ? "deny_flex_cancellation"    : "deny_cancellation";
+          const denyActionId = flexible_time ? "deny_flex_cancellation" : "deny_cancellation";
 
           console.log(`[cancel-notify] Using action IDs: approve=${approveActionId} deny=${denyActionId}`);
 
@@ -670,7 +731,7 @@ Deno.serve(async (req) => {
         console.error(
           `[slack-notify] Slack API returned error for ${msg.slackUserId}:`,
           slackData.error,
-          JSON.stringify(slackData)
+          JSON.stringify(slackData),
         );
       } else {
         console.log(`[slack-notify] Message sent to ${msg.slackUserId} ts=${slackData.ts}`);
@@ -689,8 +750,8 @@ Deno.serve(async (req) => {
         });
         if (trackError) {
           console.error(
-            "[slack-notify] Could not track message — its buttons cannot be " +
-            "retired automatically later:", trackError
+            "[slack-notify] Could not track message — its buttons cannot be " + "retired automatically later:",
+            trackError,
           );
         }
       }
@@ -706,20 +767,14 @@ Deno.serve(async (req) => {
     });
   } catch (error) {
     console.error("Error sending Slack notification:", error);
-    return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : "Unknown error" }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+    return new Response(JSON.stringify({ error: error instanceof Error ? error.message : "Unknown error" }), {
+      status: 500,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
   }
 });
 
-async function updateSlackMessage(
-  token: string,
-  channel: string,
-  ts: string,
-  text: string,
-  testMode: boolean
-) {
+async function updateSlackMessage(token: string, channel: string, ts: string, text: string, testMode: boolean) {
   if (testMode) {
     console.log(`[TEST MODE] Would update message ${ts} in ${channel}`);
     return;
@@ -772,15 +827,33 @@ function ontarioHolidayDates(year: number): Set<string> {
     return utc(m, 1 + ((8 - first.getUTCDay()) % 7) + (n - 1) * 7);
   };
   // Easter Sunday (anonymous Gregorian algorithm)
-  const a = year % 19, b = Math.floor(year / 100), c = year % 100;
-  const dd = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
-  const h = (19 * a + b - dd - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
-  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const a = year % 19,
+    b = Math.floor(year / 100),
+    c = year % 100;
+  const dd = Math.floor(b / 4),
+    e = b % 4,
+    f = Math.floor((b + 8) / 25),
+    g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - dd - g + 15) % 30,
+    i = Math.floor(c / 4),
+    k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7,
+    m = Math.floor((a + 11 * h + 22 * l) / 451);
   const easter = utc(Math.floor((h + l - 7 * m + 114) / 31) - 1, ((h + l - 7 * m + 114) % 31) + 1);
   const goodFriday = new Date(easter.getTime() - 2 * 86400000);
   const victoria = utc(4, 24);
   while (victoria.getUTCDay() !== 1) victoria.setUTCDate(victoria.getUTCDate() - 1);
-  const actual = [utc(0, 1), nthMonday(1, 3), goodFriday, victoria, utc(6, 1), nthMonday(8, 1), nthMonday(9, 2), utc(11, 25), utc(11, 26)];
+  const actual = [
+    utc(0, 1),
+    nthMonday(1, 3),
+    goodFriday,
+    victoria,
+    utc(6, 1),
+    nthMonday(8, 1),
+    nthMonday(9, 2),
+    utc(11, 25),
+    utc(11, 26),
+  ];
   const isWknd = (x: Date) => x.getUTCDay() === 0 || x.getUTCDay() === 6;
   const key = (x: Date) => x.toISOString().slice(0, 10);
   const taken = new Set<string>();
@@ -788,7 +861,9 @@ function ontarioHolidayDates(year: number): Set<string> {
   for (const x of actual) {
     if (!isWknd(x)) continue;
     const y = new Date(x.getTime());
-    do { y.setUTCDate(y.getUTCDate() + 1); } while (isWknd(y) || taken.has(key(y)));
+    do {
+      y.setUTCDate(y.getUTCDate() + 1);
+    } while (isWknd(y) || taken.has(key(y)));
     taken.add(key(y));
   }
   holidayCache.set(year, taken);
@@ -835,8 +910,9 @@ async function alsoOffText(supabase: any, request: any): Promise<string> {
       seenKeys.add(key);
       return true;
     })
-    .map((o: any) =>
-      `• ${nameOf(o.employee_id)}: Vacation, ${o.status === "pending_approval" ? "pending" : "approved"} (${shortDay(o.start_date)} → ${shortDay(o.end_date)})`
+    .map(
+      (o: any) =>
+        `• ${nameOf(o.employee_id)}: Vacation, ${o.status === "pending_approval" ? "pending" : "approved"} (${shortDay(o.start_date)} → ${shortDay(o.end_date)})`,
     );
 
   // Busiest weekday, counting this request and one entry per person.
@@ -845,8 +921,10 @@ async function alsoOffText(supabase: any, request: any): Promise<string> {
   for (const day of weekdaysBetween(request.start_date, request.end_date)) {
     const off = new Set<string>([request.employee_id]);
     for (const o of others) if (o.start_date <= day && o.end_date >= day) off.add(o.employee_id);
-    if (off.size > most) { most = off.size; busiest = [shortDay(day)]; }
-    else if (off.size === most) busiest.push(shortDay(day));
+    if (off.size > most) {
+      most = off.size;
+      busiest = [shortDay(day)];
+    } else if (off.size === most) busiest.push(shortDay(day));
   }
 
   const { count: teamSize } = await supabase
@@ -854,9 +932,10 @@ async function alsoOffText(supabase: any, request: any): Promise<string> {
     .select("id", { count: "exact", head: true })
     .eq("status", "active");
 
-  const busiestLine = most > 0
-    ? `\n_Busiest: ${most}${teamSize ? ` of ${teamSize}` : ""} ${most === 1 ? "person" : "people"} off on ${joinAnd(busiest)}${request.status === "pending_approval" ? " if you approve" : ""}._`
-    : "";
+  const busiestLine =
+    most > 0
+      ? `\n_Busiest: ${most}${teamSize ? ` of ${teamSize}` : ""} ${most === 1 ? "person" : "people"} off on ${joinAnd(busiest)}${request.status === "pending_approval" ? " if you approve" : ""}._`
+      : "";
 
   return `\n\n*Also off those days:*\n${lines.join("\n")}${busiestLine}`;
 }
@@ -869,8 +948,18 @@ async function alsoOffText(supabase: any, request: any): Promise<string> {
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS_LONG = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
 ];
 
 /** Today in Toronto as "YYYY-MM-DD". */
@@ -926,9 +1015,10 @@ function sickDayNoticeText(request: any, employeeName: string, today: string): s
   };
   const startPart = request.start_day_portion === "pm" ? "pm" : "";
   const endPart = request.end_day_portion === "am" ? "am" : "";
-  const days = start === end
-    ? `Sick day, ${label(start, startPart || endPart)}`
-    : `Sick days from ${label(start, startPart)} until ${label(end, endPart)}`;
+  const days =
+    start === end
+      ? `Sick day, ${label(start, startPart || endPart)}`
+      : `Sick days from ${label(start, startPart)} until ${label(end, endPart)}`;
 
   return `*New this week · ${longDay(today)}*\n• ${employeeName}: ${days}`;
 }
@@ -937,11 +1027,9 @@ function sickDayNoticeText(request: any, employeeName: string, today: string): s
 async function sickDayNoticeMessages(
   supabase: any,
   request: any,
-  employee: any
+  employee: any,
 ): Promise<Array<{ slackUserId: string; text: string; messageType: string; sickDayNotice: boolean }>> {
-  const text = sickDayNoticeText(
-    request, employee.full_name || employee.email || "Someone", torontoToday()
-  );
+  const text = sickDayNoticeText(request, employee.full_name || employee.email || "Someone", torontoToday());
   if (!text) return [];
 
   const { data: roleRows } = await supabase
@@ -951,14 +1039,8 @@ async function sickDayNoticeMessages(
   const ids = [...new Set((roleRows ?? []).map((r: any) => r.user_id))];
   if (ids.length === 0) return [];
 
-  const { data: people } = await supabase
-    .from("profiles")
-    .select("slack_user_id")
-    .in("id", ids)
-    .eq("status", "active");
-  const slackIds = [
-    ...new Set((people ?? []).map((p: any) => p.slack_user_id).filter(Boolean)),
-  ] as string[];
+  const { data: people } = await supabase.from("profiles").select("slack_user_id").in("id", ids).eq("status", "active");
+  const slackIds = [...new Set((people ?? []).map((p: any) => p.slack_user_id).filter(Boolean))] as string[];
 
   return slackIds.map((slackUserId) => ({
     slackUserId,
@@ -978,11 +1060,7 @@ async function sickDayNoticeMessages(
  * here would stop that message from going out.
  */
 async function rememberSickDayListed(supabase: any, requestId: string): Promise<void> {
-  const { data: row } = await supabase
-    .from("app_settings")
-    .select("value")
-    .eq("key", "out_today_week")
-    .maybeSingle();
+  const { data: row } = await supabase.from("app_settings").select("value").eq("key", "out_today_week").maybeSingle();
 
   let state: { week: string; sent: string[] } | null = null;
   try {
@@ -997,12 +1075,14 @@ async function rememberSickDayListed(supabase: any, requestId: string): Promise<
   if (state.sent.includes(key)) return;
 
   const { error } = await supabase.from("app_settings").upsert(
-    [{
-      key: "out_today_week",
-      value: JSON.stringify({ week: state.week, sent: [...state.sent, key] }),
-      updated_at: new Date().toISOString(),
-    }],
-    { onConflict: "key" }
+    [
+      {
+        key: "out_today_week",
+        value: JSON.stringify({ week: state.week, sent: [...state.sent, key] }),
+        updated_at: new Date().toISOString(),
+      },
+    ],
+    { onConflict: "key" },
   );
   if (error) {
     console.error("[slack-notify] Could not note the sick day for the morning check:", error);
@@ -1024,9 +1104,7 @@ function toMinutes(t: string): number {
 
 function lunchOverlapHours(start: string, end: string): number {
   if (!start || !end) return 0;
-  const overlap =
-    Math.min(toMinutes(end), LUNCH_END_MINUTES) -
-    Math.max(toMinutes(start), LUNCH_START_MINUTES);
+  const overlap = Math.min(toMinutes(end), LUNCH_END_MINUTES) - Math.max(toMinutes(start), LUNCH_START_MINUTES);
   return Math.max(0, overlap) / 60;
 }
 
@@ -1069,7 +1147,7 @@ async function resolveApprovalMessages(
   dateRange: string,
   approved: boolean,
   deciderName: string,
-  testMode: boolean
+  testMode: boolean,
 ): Promise<void> {
   const { data: tracked, error } = await supabase
     .from("slack_message_tracking")
@@ -1100,8 +1178,7 @@ async function resolveApprovalMessages(
         { type: "mrkdwn", text: `*${statusText} by:*\n${deciderName}` },
         {
           type: "mrkdwn",
-          text:
-            `*At:*\n${new Date().toLocaleString("en-US", { timeZone: "America/New_York" })}`,
+          text: `*At:*\n${new Date().toLocaleString("en-US", { timeZone: "America/New_York" })}`,
         },
       ],
     },
@@ -1141,9 +1218,6 @@ async function resolveApprovalMessages(
         continue;
       }
     }
-    await supabase
-      .from("slack_message_tracking")
-      .update({ current_state: "handled" })
-      .eq("id", msg.id);
+    await supabase.from("slack_message_tracking").update({ current_state: "handled" }).eq("id", msg.id);
   }
 }
