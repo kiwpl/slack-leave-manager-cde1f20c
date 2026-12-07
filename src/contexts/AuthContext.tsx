@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import type { User, Session } from "@supabase/supabase-js";
 import type { Enums } from "@/integrations/supabase/types";
 
@@ -34,6 +35,9 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+// How long to wait before asking again when the sign-in server can't be reached.
+const SESSION_RETRY_MS = 3000;
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -61,8 +65,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (_event, session) => {
+      async (event, session) => {
+        // When the app opens, "no session" can also mean the sign-in server
+        // could not be reached. loadSession below can tell the two apart.
+        if (event === "INITIAL_SESSION" && !session) return;
+        clearTimeout(retryTimer);
         setSession(session);
         setUser(session?.user ?? null);
         if (session?.user) {
@@ -75,16 +86,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    const loadSession = async () => {
+      let session: Session | null = null;
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (cancelled) return;
+        if (!data.session && error && isAuthRetryableFetchError(error)) {
+          // The saved sign-in is still on this device; only the server could
+          // not be reached. Keep the loading screen and ask again, instead of
+          // sending a signed-in person to the login page.
+          retryTimer = setTimeout(loadSession, SESSION_RETRY_MS);
+          return;
+        }
+        session = data.session;
+      } catch {
+        if (cancelled) return;
+      }
       setSession(session);
       setUser(session?.user ?? null);
       if (session?.user) {
         fetchProfile(session.user.id);
       }
       setLoading(false);
-    });
+    };
+    loadSession();
 
-    return () => subscription.unsubscribe();
+    return () => {
+      cancelled = true;
+      clearTimeout(retryTimer);
+      subscription.unsubscribe();
+    };
   }, []);
 
   const signIn = async (email: string, password: string) => {
@@ -102,7 +133,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    // "local" signs out this device only. The default ("global") also signs
+    // the person out on their phone and every other device.
+    await supabase.auth.signOut({ scope: "local" });
     setUser(null);
     setSession(null);
     setProfile(null);
