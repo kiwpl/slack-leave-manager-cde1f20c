@@ -1,5 +1,7 @@
+import type { ReactNode } from "react";
 import { format, parseISO, eachDayOfInterval, addDays } from "date-fns";
 import { holidayLabel, holidayOn, holidaysBetween, isDayOff, type Holiday } from "@/lib/holidays";
+import { calculateWorkingHours, getLunchOverlapHours, LUNCH_LABEL } from "@/lib/workingHours";
 
 interface RequestSummaryProps {
   requestType: "vacation" | "sick" | "";
@@ -7,6 +9,30 @@ interface RequestSummaryProps {
   endDate: string;
   startDayPortion: "full" | "pm";
   endDayPortion?: "full" | "am";
+  /** Part of the day: a one-day request with From and To times. */
+  partOfDay?: boolean;
+  startTime?: string;
+  endTime?: string;
+  /** Shown inside the same grey box, under the summary. */
+  children?: ReactNode;
+}
+
+/** "30 minutes", "1 hour", "1 hour 30 minutes" */
+function formatDuration(hours: number): string {
+  const total = Math.round(hours * 60);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return [h ? `${h} hour${h > 1 ? "s" : ""}` : "", m ? `${m} minutes` : ""].filter(Boolean).join(" ");
+}
+
+function partOfDaySummary(requestType: "vacation" | "sick", date: string, startTime = "", endTime = ""): string {
+  if (!startTime || !endTime) return "Pick the times to see your request summary.";
+  const hours = calculateWorkingHours(startTime, endTime);
+  if (hours <= 0) return "Pick an end time after the start time.";
+  const lunch = getLunchOverlapHours(startTime, endTime) > 0 ? ` The ${LUNCH_LABEL} lunch break doesn't count.` : "";
+  return requestType === "vacation"
+    ? `You will take ${formatDuration(hours)} off on ${formatDate(date)}, from ${startTime} to ${endTime}.${lunch}`
+    : `You were sick for ${formatDuration(hours)} on ${formatDate(date)}, from ${startTime} to ${endTime}.${lunch}`;
 }
 
 function formatDate(dateStr: string): string {
@@ -76,6 +102,10 @@ export default function RequestSummary({
   endDate,
   startDayPortion,
   endDayPortion = "full",
+  partOfDay = false,
+  startTime,
+  endTime,
+  children,
 }: RequestSummaryProps) {
   const incomplete = "Please complete the form to see your request summary.";
 
@@ -88,6 +118,7 @@ export default function RequestSummary({
       if (biz === 0) return incomplete;
 
       const sameDay = startDate === endDate;
+      if (partOfDay && sameDay) return partOfDaySummary("vacation", startDate, startTime, endTime);
       const total = calcTotal(biz, startDayPortion, endDayPortion, sameDay);
 
       if (sameDay) {
@@ -113,6 +144,7 @@ export default function RequestSummary({
       if (biz === 0) return incomplete;
 
       const sameDay = startDate === end;
+      if (partOfDay && sameDay) return partOfDaySummary("sick", startDate, startTime, endTime);
       const total = calcTotal(biz, startDayPortion, endDayPortion, sameDay);
 
       if (sameDay) {
@@ -151,6 +183,7 @@ export default function RequestSummary({
     <div className="ui-well p-3">
       <p className="text-sm text-foreground">{getSummary()}</p>
       {holidayNote && <p className="text-sm text-muted-foreground mt-1">{holidayNote}</p>}
+      {children}
     </div>
   );
 }

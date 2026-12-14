@@ -55,6 +55,8 @@ export function yearTotals(requests: Request[], year: number, today: string) {
     const approved = r.status === "approved" || r.status === "cancel_requested";
     const waiting = r.status === "pending_approval";
     if (!approved && !waiting) continue;
+    // Part of the day is in hours, not days, so it isn't added here.
+    if (r.start_time) continue;
     for (const { date, amount } of dayAmounts(start, end, r.start_day_portion, r.end_day_portion)) {
       if (!date.startsWith(`${year}-`)) continue;
       if (r.request_type === "sick") {

@@ -87,6 +87,9 @@ export default function EditRequestPage() {
   const isApprovedSickDay = request.request_type === "sick" && request.status === "approved";
   const isVacation = request.request_type === "vacation";
   const wasApproved = request.status === "approved";
+  // Part of the day keeps its times only while it stays one plain day.
+  const staysPartDay =
+    !!request.start_time && (!isVacation || startDate === endDate) && !startHalfDay && !endHalfDay;
 
   const validate = () => {
     const newErrors: Record<string, string> = {};
@@ -124,8 +127,12 @@ export default function EditRequestPage() {
       end_day_portion: endPortion,
       last_edited_at: new Date().toISOString(),
       last_edited_by_user_id: user.id,
-      requires_special_approval: isVacation ? isWithin30Days(startDate) : false,
+      requires_special_approval: isVacation && !staysPartDay ? isWithin30Days(startDate) : false,
     };
+    if (request.start_time && !staysPartDay) {
+      updates.start_time = null;
+      updates.end_time = null;
+    }
 
     if (isVacation) {
       updates.start_date = startDate;
@@ -286,7 +293,7 @@ export default function EditRequestPage() {
                 {errors.note && <p className="text-sm text-destructive">{errors.note}</p>}
               </div>
 
-              {isVacation && startDate && isWithin30Days(startDate) && (
+              {isVacation && !staysPartDay && startDate && isWithin30Days(startDate) && (
                 <Alert className="border-yellow-500/50 bg-yellow-50 dark:bg-yellow-950/20">
                   <AlertTriangle className="h-4 w-4 text-yellow-600" />
                   <AlertDescription className="text-yellow-800 dark:text-yellow-200">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import AppLayout from "@/components/AppLayout";
@@ -16,12 +16,17 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { AlertCircle, AlertTriangle, Plus, ChevronDown, ChevronUp, Clock } from "lucide-react";
+import { AlertCircle, AlertTriangle, Plus, ChevronDown, ChevronUp, Clock, CalendarX } from "lucide-react";
 import type { Tables } from "@/integrations/supabase/types";
 import { isWithin30Days } from "@/lib/specialApproval";
 import SpecialApprovalBadge from "@/components/SpecialApprovalBadge";
 import TimeOffSummaryCard, { dayAmounts, fmtDays, yearTotals } from "@/components/TimeOffSummaryCard";
 import TeamLimitsAlert, { useTeamLimitCheck } from "@/components/TeamLimitsAlert";
+import PartDayTimes from "@/components/PartDayTimes";
+import OffTodayDialog from "@/components/OffTodayDialog";
+import MyMissingDays, { dayLong, type MissingDay } from "@/components/MyMissingDays";
+import { submitTimeOff } from "@/lib/submitTimeOff";
+import { calculateWorkingHours, formatHours } from "@/lib/workingHours";
 
 type Request = Tables<"time_off_requests">;
 
@@ -57,6 +62,17 @@ export default function DashboardPage() {
   const [policyAcknowledged, setPolicyAcknowledged] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // Part of the day (one-day requests only): From and To times.
+  const [partDay, setPartDay] = useState(false);
+  const [partStart, setPartStart] = useState("");
+  const [partEnd, setPartEnd] = useState("");
+
+  const [offTodayOpen, setOffTodayOpen] = useState(false);
+  // ServiceM8 check: working days with no clock-on and nothing logged.
+  const [missingDays, setMissingDays] = useState<MissingDay[]>([]);
+  const [vacFor, setVacFor] = useState("");
+  const [thanks, setThanks] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const today = format(new Date(), "yyyy-MM-dd");
   const hasSlackId = !!profile?.slack_user_id;
@@ -72,6 +88,11 @@ export default function DashboardPage() {
   useEffect(() => {
     if (isOneDay && startHalfDay && endHalfDay) setStartHalfDay(false);
   }, [startDate, endDate]);
+
+  // Part of the day is only for a one-day request.
+  useEffect(() => {
+    if (!isOneDay && partDay) setPartDay(false);
+  }, [isOneDay]);
 
   const fetchRequests = () => {
     if (!user) return;
@@ -93,7 +114,74 @@ export default function DashboardPage() {
     });
   };
 
-  useEffect(() => { fetchRequests(); }, [user]);
+  const fetchMissingDays = async () => {
+    if (!user) return;
+    const { data: setting } = await supabase
+      .from("app_settings")
+      .select("value")
+      .eq("key", "servicem8_check_enabled")
+      .maybeSingle();
+    if (setting?.value !== "true") {
+      setMissingDays([]);
+      return;
+    }
+    const { data } = await supabase
+      .from("missing_days")
+      .select("id, day, status, decided_by_name")
+      .eq("employee_id", user.id)
+      .in("status", ["open", "claim", "off"])
+      .order("day");
+    setMissingDays((data ?? []) as MissingDay[]);
+  };
+
+  useEffect(() => { fetchRequests(); fetchMissingDays(); }, [user]);
+
+  // Vacation for a missing day: New Request opens with that day filled in
+  // (vacation needs a reason). From a card here, or the Slack alert's Vacation button.
+  const openVacationFor = (day: string) => {
+    setThanks("");
+    setVacFor(day);
+    setRequestType("vacation");
+    setStartDate(day);
+    setEndDate(day);
+    setStartHalfDay(false);
+    setEndHalfDay(false);
+    setPartDay(false);
+    setPartStart("");
+    setPartEnd("");
+    setNote("");
+    setPolicyAcknowledged(false);
+    setErrors({});
+    setShowForm(true);
+    setTimeout(() => document.getElementById("newRequestCard")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  };
+
+  useEffect(() => {
+    const day = searchParams.get("vacation");
+    if (!day) return;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) openVacationFor(day);
+    setSearchParams({}, { replace: true });
+  }, [searchParams]);
+
+  const handleMissingAnswered = (answer: "sick" | "work", day: string) => {
+    if (answer === "sick") {
+      setThanks(`Logged ${dayLong(day)} as a sick day. Thanks.`);
+      fetchRequests();
+    } else {
+      setThanks("");
+    }
+    fetchMissingDays();
+  };
+
+  // A missing day that a request now covers isn't missing any more.
+  const coversDay = (day: string) =>
+    requests.some((r) => {
+      if (!["approved", "pending_approval", "cancel_requested"].includes(r.status as string)) return false;
+      const start = r.start_date || r.sick_date;
+      const end = r.end_date || start;
+      return !!start && !!end && start <= day && end >= day;
+    });
+  const visibleMissing = missingDays.filter((m) => !coversDay(m.day));
 
   const validate = () => {
     const newErrors: Record<string, string> = {};
@@ -121,6 +209,11 @@ export default function DashboardPage() {
       }
     }
 
+    if (partDay && isOneDay) {
+      if (!partStart || !partEnd) newErrors.part = "Pick a start and end time.";
+      else if (calculateWorkingHours(partStart, partEnd) <= 0) newErrors.part = "End time must be after start time.";
+    }
+
     if (!policyAcknowledged) {
       newErrors.policy = "You must acknowledge the policy before submitting.";
     }
@@ -135,9 +228,13 @@ export default function DashboardPage() {
     setNote("");
     setStartHalfDay(false);
     setEndHalfDay(false);
+    setPartDay(false);
+    setPartStart("");
+    setPartEnd("");
     setPolicyAcknowledged(false);
     setErrors({});
     setShowForm(false);
+    setVacFor("");
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -146,61 +243,37 @@ export default function DashboardPage() {
 
     setSubmitting(true);
     const isSickDay = requestType === "sick";
-    const status = isSickDay ? "approved" : "pending_approval";
-    const approvalSource = isSickDay ? "system_auto_approved" : null;
-    const startPortion = startHalfDay ? "pm" : "full";
-    const endPortion = endHalfDay ? "am" : "full";
     const effectiveEnd = endDate || startDate;
+    const partOfDay = partDay && isOneDay;
 
-    const requiresSpecialApproval = !isSickDay && isWithin30Days(startDate);
-
-    const { data, error } = await supabase.from("time_off_requests").insert({
-      employee_id: user.id,
-      request_type: requestType as "vacation" | "sick",
-      start_date: startDate,
-      end_date: effectiveEnd,
-      sick_date: isSickDay ? startDate : null,
-      note: note || null,
-      status,
-      day_portion: "full" as any,
-      start_day_portion: startPortion as any,
-      end_day_portion: endPortion as any,
-      approval_source: approvalSource,
-      approved_at: isSickDay ? new Date().toISOString() : null,
-      requires_special_approval: requiresSpecialApproval,
-    }).select().single();
+    const { error } = await submitTimeOff({
+      userId: user.id,
+      type: requestType as "vacation" | "sick",
+      startDate,
+      endDate: effectiveEnd,
+      startPortion: startHalfDay ? "pm" : "full",
+      endPortion: endHalfDay ? "am" : "full",
+      startTime: partOfDay ? partStart : undefined,
+      endTime: partOfDay ? partEnd : undefined,
+      note,
+    });
 
     if (error) {
-      toast.error("Failed to submit: " + error.message);
+      toast.error("Failed to submit: " + error);
       setSubmitting(false);
       return;
     }
 
-    await supabase.from("audit_logs").insert({
-      request_id: data.id,
-      action_type: isSickDay ? "sick_day_auto_approved" : "request_submitted",
-      actor_type: "staff",
-      actor_id: user.id,
-      details: { request_type: requestType },
-    });
+    toast.success(isSickDay ? "Sick day recorded and auto-approved." : "Vacation request submitted for approval.");
 
-    if (isSickDay) {
-      supabase.functions.invoke("send-slack-notification", {
-        body: { request_id: data.id, notification_type: "auto_approved_notification" },
-      });
-      supabase.functions.invoke("sync-google-calendar", {
-        body: { request_id: data.id, action: "create" },
-      });
-    } else {
-      supabase.functions.invoke("send-slack-notification", {
-        body: { request_id: data.id, notification_type: "submission_confirmation" },
-      });
-      supabase.functions.invoke("send-slack-notification", {
-        body: { request_id: data.id, notification_type: "approval_request" },
-      });
+    // A missing day this request covers comes off the list, and its Slack alert says so.
+    const covered = visibleMissing.filter((m) => m.day >= startDate && m.day <= effectiveEnd);
+    if (covered.length) {
+      const d = dayLong(covered[0].day);
+      setThanks(isSickDay ? `Logged ${d} as a sick day. Thanks.` : `Vacation request sent for ${d}. It's off your missing days.`);
+      supabase.functions.invoke("servicem8-check", { body: { action: "sync_mine" } }).then(() => fetchMissingDays());
     }
 
-    toast.success(isSickDay ? "Sick day recorded and auto-approved." : "Vacation request submitted for approval.");
     resetForm();
     fetchRequests();
     setSubmitting(false);
@@ -222,6 +295,10 @@ export default function DashboardPage() {
   const displayedItems = showAll ? allItems : allItems.slice(0, 5);
 
   const formatRequestDates = (req: Request) => {
+    // Part of the day, like Flexible Time rows.
+    if (req.start_time && req.end_time) {
+      return `${req.start_date} · ${req.start_time.slice(0, 5)}–${req.end_time.slice(0, 5)} (${formatHours(Number(req.hours ?? 0))})`;
+    }
     const startP = (req as any).start_day_portion || "full";
     const endP = req.end_day_portion || "full";
     const startSuffix = startP === "pm" ? " (afternoon)" : "";
@@ -268,7 +345,10 @@ export default function DashboardPage() {
           <div className="flex flex-wrap gap-2">
             {hasSlackId && (
               <>
-                <Button onClick={() => setShowForm(!showForm)} variant={showForm ? "outline" : "default"} size="sm">
+                <Button onClick={() => setOffTodayOpen(true)} variant="outline" size="sm">
+                  <CalendarX className="h-4 w-4 mr-1" /> I'm off today
+                </Button>
+                <Button onClick={() => (showForm ? resetForm() : setShowForm(true))} variant={showForm ? "outline" : "default"} size="sm">
                   {showForm ? <>Cancel</> : <><Plus className="h-4 w-4 mr-1" /> New Request</>}
                 </Button>
                 <Button asChild variant="outline" size="sm">
@@ -284,11 +364,22 @@ export default function DashboardPage() {
         {/* Vacation, sick days and flexible time this year */}
         {!loading && <TimeOffSummaryCard requests={requests} flexRequests={flexRequests} today={today} />}
 
+        {/* Missing days from the ServiceM8 check, until answered */}
+        {!loading && (
+          <MyMissingDays
+            days={visibleMissing}
+            vacFor={vacFor}
+            thanks={thanks}
+            onVacation={openVacationFor}
+            onAnswered={handleMissingAnswered}
+          />
+        )}
+
         {/* Submit form */}
         {showForm && (
           <>
             <PolicyDisplay />
-            <Card>
+            <Card id="newRequestCard">
               <CardHeader className="pb-3">
                 <CardTitle className="text-base">New Request</CardTitle>
               </CardHeader>
@@ -340,14 +431,40 @@ export default function DashboardPage() {
                       {/* Half day toggles */}
                       <div className="space-y-3">
                         <div className="flex items-center gap-3">
-                          <Checkbox id="startHalfDay" checked={startHalfDay} onCheckedChange={(c) => { setStartHalfDay(c === true); if (c === true && isOneDay) setEndHalfDay(false); }} />
+                          <Checkbox id="startHalfDay" checked={startHalfDay} onCheckedChange={(c) => { setStartHalfDay(c === true); if (c === true) setPartDay(false); if (c === true && isOneDay) setEndHalfDay(false); }} />
                           <Label htmlFor="startHalfDay" className="text-sm cursor-pointer">Half day on first day (afternoon off)</Label>
                         </div>
                         <div className="flex items-center gap-3">
-                          <Checkbox id="endHalfDay" checked={endHalfDay} onCheckedChange={(c) => { setEndHalfDay(c === true); if (c === true && isOneDay) setStartHalfDay(false); }} />
+                          <Checkbox id="endHalfDay" checked={endHalfDay} onCheckedChange={(c) => { setEndHalfDay(c === true); if (c === true) setPartDay(false); if (c === true && isOneDay) setStartHalfDay(false); }} />
                           <Label htmlFor="endHalfDay" className="text-sm cursor-pointer">Half day on last day (morning off)</Label>
                         </div>
+                        {isOneDay && (
+                          <div className="flex items-center gap-3">
+                            <Checkbox
+                              id="partDay"
+                              checked={partDay}
+                              onCheckedChange={(c) => {
+                                setPartDay(c === true);
+                                if (c === true) { setStartHalfDay(false); setEndHalfDay(false); }
+                                setErrors((e) => ({ ...e, part: "" }));
+                              }}
+                            />
+                            <Label htmlFor="partDay" className="text-sm cursor-pointer">Part of the day (pick the times)</Label>
+                          </div>
+                        )}
                       </div>
+
+                      {/* Part of the day: From and To */}
+                      {partDay && isOneDay && (
+                        <PartDayTimes
+                          idPrefix="part"
+                          from={partStart}
+                          to={partEnd}
+                          onFromChange={(v) => { setPartStart(v); setErrors((e) => ({ ...e, part: "" })); }}
+                          onToChange={(v) => { setPartEnd(v); setErrors((e) => ({ ...e, part: "" })); }}
+                          error={errors.part}
+                        />
+                      )}
 
                       {/* Summary */}
                       <RequestSummary
@@ -356,10 +473,13 @@ export default function DashboardPage() {
                         endDate={endDate}
                         startDayPortion={startDayPortion}
                         endDayPortion={endDayPortion}
+                        partOfDay={partDay && isOneDay}
+                        startTime={partStart}
+                        endTime={partEnd}
                       />
 
                       {/* Running total for the year this request starts in */}
-                      {requestType === "vacation" && startDate && endDate && startDate <= endDate && (() => {
+                      {requestType === "vacation" && !partDay && startDate && endDate && startDate <= endDate && (() => {
                         const year = Number(startDate.slice(0, 4));
                         const thisRequest = dayAmounts(startDate, endDate, startDayPortion, endDayPortion)
                           .filter((d) => d.date.startsWith(`${year}-`))
@@ -391,7 +511,7 @@ export default function DashboardPage() {
                         ) : null;
                       })()}
 
-                      {requestType === "vacation" && startDate && isWithin30Days(startDate) && (
+                      {requestType === "vacation" && !partDay && startDate && isWithin30Days(startDate) && (
                         <Alert className="border-yellow-500/50 bg-yellow-50 dark:bg-yellow-950/20">
                           <AlertTriangle className="h-4 w-4 text-yellow-600" />
                           <AlertDescription className="text-yellow-800 dark:text-yellow-200">
@@ -496,6 +616,16 @@ export default function DashboardPage() {
             )}
           </CardContent>
         </Card>
+
+        {user && (
+          <OffTodayDialog
+            open={offTodayOpen}
+            onOpenChange={setOffTodayOpen}
+            userId={user.id}
+            requests={requests}
+            onSent={fetchRequests}
+          />
+        )}
       </div>
     </AppLayout>
   );

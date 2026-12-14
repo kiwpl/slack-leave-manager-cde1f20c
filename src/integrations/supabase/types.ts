@@ -249,6 +249,68 @@ export type Database = {
         }
         Relationships: []
       }
+      missing_days: {
+        Row: {
+          claimed_at: string | null
+          created_at: string
+          day: string
+          decided_at: string | null
+          decided_by_name: string | null
+          decided_by_user_id: string | null
+          employee_id: string
+          id: string
+          last_reminded_on: string | null
+          logged_at: string | null
+          manager_messages: Json
+          person_messages: Json
+          reminders: number
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          claimed_at?: string | null
+          created_at?: string
+          day: string
+          decided_at?: string | null
+          decided_by_name?: string | null
+          decided_by_user_id?: string | null
+          employee_id: string
+          id?: string
+          last_reminded_on?: string | null
+          logged_at?: string | null
+          manager_messages?: Json
+          person_messages?: Json
+          reminders?: number
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          claimed_at?: string | null
+          created_at?: string
+          day?: string
+          decided_at?: string | null
+          decided_by_name?: string | null
+          decided_by_user_id?: string | null
+          employee_id?: string
+          id?: string
+          last_reminded_on?: string | null
+          logged_at?: string | null
+          manager_messages?: Json
+          person_messages?: Json
+          reminders?: number
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "missing_days_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           created_at: string
@@ -331,7 +393,9 @@ export type Database = {
           employee_id: string
           end_date: string | null
           end_day_portion: Database["public"]["Enums"]["day_portion"]
+          end_time: string | null
           google_calendar_event_id: string | null
+          hours: number | null
           id: string
           last_edited_at: string | null
           last_edited_by_user_id: string | null
@@ -345,6 +409,7 @@ export type Database = {
           sick_date: string | null
           start_date: string | null
           start_day_portion: Database["public"]["Enums"]["day_portion"]
+          start_time: string | null
           status: Database["public"]["Enums"]["request_status"]
           submitted_at: string
           updated_at: string
@@ -363,7 +428,9 @@ export type Database = {
           employee_id: string
           end_date?: string | null
           end_day_portion?: Database["public"]["Enums"]["day_portion"]
+          end_time?: string | null
           google_calendar_event_id?: string | null
+          hours?: number | null
           id?: string
           last_edited_at?: string | null
           last_edited_by_user_id?: string | null
@@ -377,6 +444,7 @@ export type Database = {
           sick_date?: string | null
           start_date?: string | null
           start_day_portion?: Database["public"]["Enums"]["day_portion"]
+          start_time?: string | null
           status?: Database["public"]["Enums"]["request_status"]
           submitted_at?: string
           updated_at?: string
@@ -395,7 +463,9 @@ export type Database = {
           employee_id?: string
           end_date?: string | null
           end_day_portion?: Database["public"]["Enums"]["day_portion"]
+          end_time?: string | null
           google_calendar_event_id?: string | null
+          hours?: number | null
           id?: string
           last_edited_at?: string | null
           last_edited_by_user_id?: string | null
@@ -409,6 +479,7 @@ export type Database = {
           sick_date?: string | null
           start_date?: string | null
           start_day_portion?: Database["public"]["Enums"]["day_portion"]
+          start_time?: string | null
           status?: Database["public"]["Enums"]["request_status"]
           submitted_at?: string
           updated_at?: string

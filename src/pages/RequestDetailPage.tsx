@@ -16,6 +16,7 @@ import { ArrowLeft, Bell, Calendar, CheckCircle2, Edit, Trash2, XCircle } from "
 import type { Tables } from "@/integrations/supabase/types";
 import SpecialApprovalBadge from "@/components/SpecialApprovalBadge";
 import WhoElseIsOff from "@/components/WhoElseIsOff";
+import { formatHours } from "@/lib/workingHours";
 
 type Request = Tables<"time_off_requests">;
 type AuditLog = Tables<"audit_logs">;
@@ -334,7 +335,14 @@ export default function RequestDetailPage() {
                 <p className="text-xs text-muted-foreground uppercase tracking-wider">Type</p>
                 <p className="font-medium capitalize text-foreground">{request.request_type}</p>
               </div>
-              {request.request_type === "vacation" ? (
+              {request.start_time && request.end_time ? (
+                <div>
+                  <p className="text-xs text-muted-foreground uppercase tracking-wider">Date and time</p>
+                  <p className="font-medium text-foreground">
+                    {request.start_date} · {request.start_time.slice(0, 5)}–{request.end_time.slice(0, 5)} ({formatHours(Number(request.hours ?? 0))})
+                  </p>
+                </div>
+              ) : request.request_type === "vacation" ? (
                 <>
                   <div>
                     <p className="text-xs text-muted-foreground uppercase tracking-wider">Dates</p>
@@ -388,6 +396,7 @@ export default function RequestDetailPage() {
         {/* Who else is off on these days (managers, vacation only) */}
         {isManager &&
           request.request_type === "vacation" &&
+          !request.start_time &&
           request.start_date &&
           request.end_date &&
           ["pending_approval", "approved", "cancel_requested"].includes(request.status as string) && (
