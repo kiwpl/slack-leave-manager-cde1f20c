@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Download, UserPlus } from "lucide-react";
 import SpecialApprovalBadge from "@/components/SpecialApprovalBadge";
 import ExportTimeOffDialog from "@/components/ExportTimeOffDialog";
+import MissingDaysCard from "@/components/MissingDaysCard";
 
 /**
  * Vacation/sick day requests and flexible time requests live in two different
@@ -117,8 +118,9 @@ export default function ManagerDashboardPage() {
       typeLabel: r.request_type === "vacation" ? "Vacation" : "Sick Day",
       status: r.status,
       approvalSource: r.approval_source ?? null,
-      detail:
-        r.request_type === "vacation"
+      detail: r.start_time && r.end_time
+        ? `${r.start_date} · ${r.start_time.slice(0, 5)} – ${r.end_time.slice(0, 5)} · ${Number(Number(r.hours ?? 0).toFixed(2))}h`
+        : r.request_type === "vacation"
           ? `${r.start_date} → ${r.end_date}`
           : String(r.sick_date ?? ""),
       submittedAt: r.submitted_at,
@@ -174,6 +176,9 @@ export default function ManagerDashboardPage() {
           </div>
         </div>
         <ExportTimeOffDialog open={exportOpen} onOpenChange={setExportOpen} />
+
+        {/* ServiceM8: working days with no clock-on and nothing logged */}
+        <MissingDaysCard />
 
         <div className="flex flex-wrap gap-3">
           <Select value={statusFilter} onValueChange={setStatusFilter}>

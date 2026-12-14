@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import OutTodayPostCard from "@/components/OutTodayPostCard";
+import ServiceM8CheckCard from "@/components/ServiceM8CheckCard";
 import TeamLimitsCard from "@/components/TeamLimitsCard";
 
 export default function AdminSettingsPage() {
@@ -150,6 +151,9 @@ export default function AdminSettingsPage() {
                 </p>
               </CardContent>
             </Card>
+
+            {/* ServiceM8 clock-on check (missing days) */}
+            <ServiceM8CheckCard />
 
             {/* Weekday "Out today" Slack post */}
             <OutTodayPostCard />

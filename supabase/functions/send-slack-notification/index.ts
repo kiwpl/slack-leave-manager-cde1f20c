@@ -1,3 +1,5 @@
+// v7 – part-of-the-day requests show their times and hours, and are left out of
+//      "Also off those days"
 // v6 – a recorded sick day also tells managers and admins, in their app chat
 // v5 – vacation approval requests and reminders list who else is off those days
 // v4 – include morning off (end_day_portion "am") in all notification messages
@@ -128,9 +130,10 @@ Deno.serve(async (req) => {
       const halfDaySuffix =
         isHalfDayPm && isHalfDayAm ? ` (${halfDayLabel})` : halfDayLabel ? ` (${halfDayLabel} - Half Day)` : "";
       dateRange =
-        request.request_type === "vacation"
+        partOfDay(request) ||
+        (request.request_type === "vacation"
           ? `${request.start_date} → ${request.end_date}${halfDaySuffix}`
-          : (request.sick_date || "N/A") + halfDaySuffix;
+          : (request.sick_date || "N/A") + halfDaySuffix);
       typeLabel = request.request_type === "vacation" ? "🏖️ Vacation" : "🤒 Sick Day";
       specialApprovalNote = request.requires_special_approval
         ? "\n⚠️ _(Requires special approval: within 30 days)_"
@@ -877,12 +880,15 @@ function joinAnd(list: string[]): string {
 
 async function alsoOffText(supabase: any, request: any): Promise<string> {
   if (request?.request_type !== "vacation" || !request.start_date || !request.end_date) return "";
+  // Part of the day: nobody is away for the day, so coverage isn't shown.
+  if (request.start_time) return "";
 
   const { data: others, error } = await supabase
     .from("time_off_requests")
     .select("employee_id, start_date, end_date, status")
     .eq("request_type", "vacation")
     .in("status", ["approved", "pending_approval", "cancel_requested"])
+    .is("start_time", null)
     .neq("id", request.id)
     .neq("employee_id", request.employee_id)
     .lte("start_date", request.end_date)
@@ -1015,9 +1021,14 @@ function sickDayNoticeText(request: any, employeeName: string, today: string): s
   };
   const startPart = request.start_day_portion === "pm" ? "pm" : "";
   const endPart = request.end_day_portion === "am" ? "am" : "";
+  // Part of the day: "Sick day, today, 14:00–14:30 (0.5h)"
+  const times =
+    request.start_time && request.end_time
+      ? `, ${request.start_time.slice(0, 5)}–${request.end_time.slice(0, 5)} (${fmtHours(request.hours)})`
+      : "";
   const days =
     start === end
-      ? `Sick day, ${label(start, startPart || endPart)}`
+      ? `Sick day, ${label(start, startPart || endPart)}${times}`
       : `Sick days from ${label(start, startPart)} until ${label(end, endPart)}`;
 
   return `*New this week · ${longDay(today)}*\n• ${employeeName}: ${days}`;
@@ -1111,6 +1122,12 @@ function lunchOverlapHours(start: string, end: string): number {
 /** "4h" / "3.5h" — no trailing zeros. */
 function fmtHours(hours: unknown): string {
   return `${Number(Number(hours ?? 0).toFixed(2))}h`;
+}
+
+/** "2026-11-11 · 14:00–14:30 (0.5h)" for a part-of-the-day request, otherwise "". */
+function partOfDay(request: any): string {
+  if (!request?.start_time || !request?.end_time) return "";
+  return `${request.start_date} · ${request.start_time.slice(0, 5)}–${request.end_time.slice(0, 5)} (${fmtHours(request.hours)})`;
 }
 
 /**

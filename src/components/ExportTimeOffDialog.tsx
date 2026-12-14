@@ -19,6 +19,7 @@ import type { Enums } from "@/integrations/supabase/types";
  * Manager View: download days used per person (vacation, sick days, flexible
  * time hours) for a pay period or any dates, as a CSV for payroll.
  * Weekends and stat holidays are not counted; half days count 0.5.
+ * Part-of-the-day vacation and sick time go in "Hours off", not in the days.
  */
 
 type Period = "this" | "last" | "month" | "year" | "custom";
@@ -30,6 +31,7 @@ interface Row {
   vac: number;
   sick: number;
   flex: number;
+  hrs: number;
 }
 
 const APPROVED_TIME_OFF: Enums<"request_status">[] = ["approved", "cancel_requested"];
@@ -109,7 +111,7 @@ export default function ExportTimeOffDialog({ open, onOpenChange }: { open: bool
       const [timeOffRes, flexRes, peopleRes] = await Promise.all([
         supabase
           .from("time_off_requests")
-          .select("employee_id, request_type, start_date, end_date, sick_date, start_day_portion, end_day_portion, status")
+          .select("employee_id, request_type, start_date, end_date, sick_date, start_day_portion, end_day_portion, status, start_time, hours")
           .in("status", timeOffStatuses)
           .or(`and(start_date.lte.${to},end_date.gte.${from}),and(sick_date.gte.${from},sick_date.lte.${to})`),
         supabase
@@ -130,14 +132,14 @@ export default function ExportTimeOffDialog({ open, onOpenChange }: { open: bool
       const byId = new Map<string, Row>();
       for (const p of peopleRes.data ?? []) {
         if (p.status === "active") {
-          byId.set(p.id, { id: p.id, name: p.full_name || p.email, email: p.email, vac: 0, sick: 0, flex: 0 });
+          byId.set(p.id, { id: p.id, name: p.full_name || p.email, email: p.email, vac: 0, sick: 0, flex: 0, hrs: 0 });
         }
       }
       const rowFor = (id: string) => {
         let r = byId.get(id);
         if (!r) {
           const p = (peopleRes.data ?? []).find((x) => x.id === id);
-          r = { id, name: p?.full_name || p?.email || `Unknown employee (id ${id.slice(0, 8)})`, email: p?.email || "", vac: 0, sick: 0, flex: 0 };
+          r = { id, name: p?.full_name || p?.email || `Unknown employee (id ${id.slice(0, 8)})`, email: p?.email || "", vac: 0, sick: 0, flex: 0, hrs: 0 };
           byId.set(id, r);
         }
         return r;
@@ -146,6 +148,12 @@ export default function ExportTimeOffDialog({ open, onOpenChange }: { open: bool
       for (const t of timeOffRes.data ?? []) {
         const start = t.start_date || t.sick_date;
         if (!start) continue;
+        // Part of the day: hours, counted only when its type is ticked.
+        if (t.start_time) {
+          const included = t.request_type === "sick" ? incSick : incVac;
+          if (included && start >= from && start <= to) rowFor(t.employee_id).hrs += Number(t.hours) || 0;
+          continue;
+        }
         const end = t.end_date || start;
         const days = dayAmounts(start, end, t.start_day_portion, t.end_day_portion)
           .filter((d) => d.date >= from && d.date <= to)
@@ -161,16 +169,17 @@ export default function ExportTimeOffDialog({ open, onOpenChange }: { open: bool
 
     load();
     return () => { cancelled = true; };
-  }, [open, anchor, from, to, approvedOnly, rangeError]);
+  }, [open, anchor, from, to, approvedOnly, rangeError, incVac, incSick]);
 
   const cols = [
     { key: "vac" as const, short: "Vacation", long: "Vacation days", on: incVac },
     { key: "sick" as const, short: "Sick", long: "Sick days", on: incSick },
     { key: "flex" as const, short: "Flex hrs", long: "Flexible hours", on: incFlex },
+    { key: "hrs" as const, short: "Hrs off", long: "Hours off", on: incVac || incSick },
   ].filter((c) => c.on);
 
   const fileName = `time-off-${from}-to-${to}.csv`;
-  const total = (k: "vac" | "sick" | "flex") => (rows ?? []).reduce((s, r) => s + r[k], 0);
+  const total = (k: "vac" | "sick" | "flex" | "hrs") => (rows ?? []).reduce((s, r) => s + r[k], 0);
   const canDownload = !rangeError && !loadError && rows !== null && cols.length > 0;
 
   const download = () => {
@@ -194,8 +203,9 @@ export default function ExportTimeOffDialog({ open, onOpenChange }: { open: bool
     onOpenChange(false);
   };
 
-  const th = "px-2 sm:px-3 py-2 font-medium text-muted-foreground whitespace-nowrap";
-  const td = "px-2 sm:px-3 py-2";
+  // Two-word headers may wrap and phone cells are a little tighter, so 5 columns fit.
+  const th = "px-1.5 sm:px-3 py-2 font-medium text-muted-foreground align-bottom";
+  const td = "px-1.5 sm:px-3 py-2";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

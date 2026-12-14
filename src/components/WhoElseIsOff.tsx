@@ -85,6 +85,7 @@ export default function WhoElseIsOff({
         .select("id, employee_id, start_date, end_date, status")
         .eq("request_type", "vacation")
         .in("status", [...OFF_STATUSES])
+        .is("start_time", null) // part of the day isn't a day off
         .neq("id", requestId)
         .neq("employee_id", employeeId)
         .lte("start_date", endDate)

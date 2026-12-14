@@ -1,3 +1,6 @@
+// v4 – buttons on the ServiceM8 missing-day messages (action ids "m8_…") are
+//      passed on to the servicem8-check function; part-of-the-day requests show
+//      their times.
 // v3 – every database write is checked. A write that fails now says so in Slack
 //      instead of reporting a decision that never actually landed.
 // v2 – respond to Slack immediately (< 3s), process everything in the background
@@ -124,6 +127,19 @@ Deno.serve(async (req) => {
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
   );
 
+  // The missing-day "Vacation" button opens the app in the browser. Slack still
+  // reports the press; the message must stay as it is, so no "Processing" text.
+  if (action.action_id === "m8_vac") {
+    if (!action.url) {
+      const vacTask = processInteraction(
+        slackPayload, action, supabase, SLACK_BOT_TOKEN, channelId, messageTs
+      ).catch((err) => console.error("[slack-handler] Vacation button error:", err));
+      // @ts-ignore – EdgeRuntime is injected by Supabase's edge runtime
+      if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(vacTask);
+    }
+    return new Response("", { status: 200 });
+  }
+
   // Schedule all heavy work in the background.
   // EdgeRuntime.waitUntil() keeps the function alive after the response is sent.
   const backgroundTask = processInteraction(
@@ -184,6 +200,28 @@ async function processInteraction(
     `[slack-handler] Processing: actionId=${actionId}` +
     ` requestId=${requestId} slackUser=${slackUserId}`
   );
+
+  // ServiceM8 missing-day buttons (the person's Sick day / Vacation / I was at
+  // work, and a manager's Yes / No). The servicem8-check function does the work
+  // and updates the message.
+  if (actionId.startsWith("m8_")) {
+    const { data, error } = await supabase.functions.invoke("servicem8-check", {
+      body: {
+        action: "slack",
+        action_id: actionId,
+        value: requestId,
+        slack_user_id: slackUserId,
+        channel: channelId,
+        ts: messageTs,
+      },
+    });
+    if (error || !data) {
+      console.error("[slack-handler] servicem8-check failed:", error);
+      throw new Error("servicem8-check failed");
+    }
+    if (!data.ok) console.warn("[slack-handler] servicem8-check:", data.error);
+    return;
+  }
 
   // Look up the manager by their Slack user ID
   const { data: manager } = await supabase
@@ -295,9 +333,9 @@ async function handleApproval(
     : request.request_type === "vacation" ? "🏖️ Vacation" : "🤒 Sick Day";
   const dateRange = isFlexible
     ? `${request.date_off} ${request.start_time?.slice(0, 5)} – ${request.end_time?.slice(0, 5)} (${request.total_hours}h)`
-    : request.request_type === "vacation"
+    : partOfDay(request) || (request.request_type === "vacation"
       ? `${request.start_date} → ${request.end_date}`
-      : (request.sick_date || "N/A");
+      : (request.sick_date || "N/A"));
 
   const nowIso = new Date().toISOString();
   const actionTimestamp = new Date().toLocaleString("en-US", {
@@ -533,9 +571,9 @@ async function handleCancellation(
     : cancelReq.request_type === "vacation" ? "🏖️ Vacation" : "🤒 Sick Day";
   const cancelDateRange = isCancelFlex
     ? `${cancelReq.date_off} ${cancelReq.start_time?.slice(0, 5)} – ${cancelReq.end_time?.slice(0, 5)}`
-    : cancelReq.request_type === "vacation"
+    : partOfDay(cancelReq) || (cancelReq.request_type === "vacation"
       ? `${cancelReq.start_date} → ${cancelReq.end_date}`
-      : (cancelReq.sick_date || "N/A");
+      : (cancelReq.sick_date || "N/A"));
 
   const nowIso = new Date().toISOString();
   const actionTimestamp = new Date().toLocaleString("en-US", {
@@ -660,6 +698,13 @@ async function handleCancellation(
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+/** "2026-11-11 · 14:00–14:30 (0.5h)" for a part-of-the-day request, otherwise "". */
+function partOfDay(request: any): string {
+  if (!request?.start_time || !request?.end_time) return "";
+  return `${request.start_date} · ${request.start_time.slice(0, 5)}–${request.end_time.slice(0, 5)}` +
+    ` (${Number(Number(request.hours ?? 0).toFixed(2))}h)`;
+}
 
 function buildCancellationBlocks(
   employeeName: string | undefined,
