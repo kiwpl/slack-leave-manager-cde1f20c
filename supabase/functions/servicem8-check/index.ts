@@ -1,6 +1,7 @@
+// v2 – the check runs at 8:30 AM Toronto instead of 9:00 AM.
 // v1 – the ServiceM8 clock-on check (mockup round 12, approved).
 //
-// Every working morning at 9:00 AM Toronto it reads the clock-ons of the last
+// Every working morning at 8:30 AM Toronto it reads the clock-ons of the last
 // working day from ServiceM8 (read only). A checked person with no clock-on that
 // day and nothing logged in Time Off Manager gets a "missing day". They get a
 // Slack alert, then a reminder every working morning until they answer. Managers
@@ -9,7 +10,7 @@
 //
 // Called five ways (body.action):
 //   (none) / "run"  pg_cron every 15 minutes on weekday mornings. Runs once a
-//                   day, at or after 9:00 AM, on working days, when an admin has
+//                   day, at or after 8:30 AM, on working days, when an admin has
 //                   turned the check on (app_settings.servicem8_check_enabled).
 //   "people"        Admin Settings (admin sign-in): who is checked and who isn't
 //                   found in ServiceM8. Also tries the clock-on query, so a
@@ -224,7 +225,7 @@ async function dailyRun(ctx: Ctx) {
   const { supabase, settings, now } = ctx;
   if (settings.get("servicem8_check_enabled") !== "true") return { ok: true, skipped: "turned off" };
   if (!isWorkingDay(now.date)) return { ok: true, skipped: "not a working day" };
-  if (now.time < "09:00") return { ok: true, skipped: "too early" };
+  if (now.time < "08:30") return { ok: true, skipped: "too early" };
   if (settings.get("servicem8_last_run") === now.date) return { ok: true, skipped: "already done today" };
 
   const day = lastWorkingDayBefore(now.date);
