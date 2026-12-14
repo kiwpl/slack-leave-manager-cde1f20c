@@ -61,7 +61,7 @@ export default function ServiceM8CheckCard() {
       <CardHeader>
         <CardTitle className="text-base">ServiceM8 check</CardTitle>
         <CardDescription>
-          Every working morning at 9:00 AM, find the day before's missing days: no clock-on in ServiceM8 and nothing logged here
+          Every working morning at 8:30 AM, find the day before's missing days: no clock-on in ServiceM8 and nothing logged here
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
