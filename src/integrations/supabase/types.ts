@@ -20,6 +20,7 @@ export type Database = {
           updated_at: string
           value: string
         }
+        ComputedFields: never
         Insert: {
           key: string
           updated_at?: string
@@ -42,6 +43,7 @@ export type Database = {
           id: string
           request_id: string | null
         }
+        ComputedFields: never
         Insert: {
           action_type: string
           actor_id?: string | null
@@ -71,6 +73,7 @@ export type Database = {
           reason: string
           start_date: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -99,6 +102,7 @@ export type Database = {
           request_id: string
           status: string | null
         }
+        ComputedFields: never
         Insert: {
           action_type: Database["public"]["Enums"]["calendar_action_type"]
           created_at?: string
@@ -139,6 +143,7 @@ export type Database = {
           request_id: string
           start_time: string
         }
+        ComputedFields: never
         Insert: {
           completed?: boolean
           created_at?: string
@@ -197,6 +202,7 @@ export type Database = {
           total_hours: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           approved_at?: string | null
           approved_by_user_id?: string | null
@@ -261,12 +267,13 @@ export type Database = {
           id: string
           last_reminded_on: string | null
           logged_at: string | null
-          manager_messages: Json
-          person_messages: Json
+          manager_messages: NonNullable<Json>
+          person_messages: NonNullable<Json>
           reminders: number
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           claimed_at?: string | null
           created_at?: string
@@ -278,8 +285,8 @@ export type Database = {
           id?: string
           last_reminded_on?: string | null
           logged_at?: string | null
-          manager_messages?: Json
-          person_messages?: Json
+          manager_messages?: NonNullable<Json>
+          person_messages?: NonNullable<Json>
           reminders?: number
           status?: string
           updated_at?: string
@@ -295,8 +302,8 @@ export type Database = {
           id?: string
           last_reminded_on?: string | null
           logged_at?: string | null
-          manager_messages?: Json
-          person_messages?: Json
+          manager_messages?: NonNullable<Json>
+          person_messages?: NonNullable<Json>
           reminders?: number
           status?: string
           updated_at?: string
@@ -322,6 +329,7 @@ export type Database = {
           status: Database["public"]["Enums"]["user_status"]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           department?: string | null
@@ -356,6 +364,7 @@ export type Database = {
           slack_recipient_user_id: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           current_state?: Database["public"]["Enums"]["slack_message_state"]
@@ -414,6 +423,7 @@ export type Database = {
           submitted_at: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           approval_source?:
             | Database["public"]["Enums"]["approval_source"]
@@ -492,6 +502,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -515,6 +526,7 @@ export type Database = {
           updated_by_user_id: string | null
           version_label: string | null
         }
+        ComputedFields: never
         Insert: {
           active_flag?: boolean
           created_at?: string
