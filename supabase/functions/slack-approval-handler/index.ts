@@ -1,3 +1,6 @@
+// v5 – the ServiceM8 buttons also send the service key in a header of their own
+//      (x-time-off-key). servicem8-check refused every press before, because
+//      the Authorization header reaches it changed.
 // v4 – buttons on the ServiceM8 missing-day messages (action ids "m8_…") are
 //      passed on to the servicem8-check function; part-of-the-day requests show
 //      their times.
@@ -206,6 +209,9 @@ async function processInteraction(
   // and updates the message.
   if (actionId.startsWith("m8_")) {
     const { data, error } = await supabase.functions.invoke("servicem8-check", {
+      // The Authorization header reaches servicem8-check changed, so the
+      // service key that proves this call is ours goes in a header of its own.
+      headers: { "x-time-off-key": Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "" },
       body: {
         action: "slack",
         action_id: actionId,
