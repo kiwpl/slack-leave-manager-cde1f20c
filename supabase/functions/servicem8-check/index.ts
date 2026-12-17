@@ -1,3 +1,8 @@
+// v4 – sick days in a row join (mockup round 13, approved): Sick day on a missing
+//      day right next to a full sick day already logged stretches that sick day
+//      instead of making a new one. Its Slack messages are deleted and sent again
+//      with the whole range, and its calendar event is replaced. Taps for one
+//      person are handled one at a time, so taps that arrive together still join.
 // v3 – Slack buttons work: a press passed on by slack-approval-handler is
 //      accepted when the x-time-off-key header holds the service key. The
 //      Authorization header reaches this function changed, so every press was
@@ -369,7 +374,11 @@ async function markLogged(ctx: Ctx, row: any, person: any, line: string, clicked
 
 // ── The person's answers ────────────────────────────────────────────
 
-/** "Sick day": records a sick day for that day, like one sent from the app. */
+/**
+ * "Sick day": records a sick day for that day, like one sent from the app. A
+ * day right next to a full sick day already logged stretches that sick day
+ * instead (round 13).
+ */
 async function answerSick(ctx: Ctx, row: any, via: "app" | "slack", clicked?: SlackRef) {
   const { supabase } = ctx;
   const names = await profilesById(supabase, [row.employee_id]);
@@ -380,12 +389,32 @@ async function answerSick(ctx: Ctx, row: any, via: "app" | "slack", clicked?: Sl
     return { ok: false, error: "This day is already answered." };
   }
 
+  // Taps on several days in a row arrive together. One at a time, so each one
+  // sees the sick day the one before it saved.
+  return await oneAtATime(ctx, `sick_day_lock:${row.employee_id}`, async () => {
+    // Read the day again: another tap may have answered it while this one waited.
+    const { data: fresh } = await supabase.from("missing_days").select("*").eq("id", row.id).maybeSingle();
+    if (!fresh || !MISSING.includes(fresh.status)) {
+      if (fresh) await updatePersonMessages(ctx, fresh, answeredLine(fresh), clicked);
+      return { ok: false, error: "This day is already answered." };
+    }
+    return await logSickDay(ctx, fresh, person, via, clicked);
+  });
+}
+
+async function logSickDay(ctx: Ctx, row: any, person: any, via: "app" | "slack", clicked?: SlackRef) {
+  const { supabase } = ctx;
+
   // Logged some other way in the meantime: nothing to add.
   const cover = coverFor(await coveringRequests(supabase, [row.employee_id], row.day, row.day), row.employee_id, row.day);
   if (cover) {
     await markLogged(ctx, row, person, loggedLine(cover), clicked);
     return { ok: true, already: true };
   }
+
+  // Right next to a sick day already logged: that one stretches.
+  const near = await sickDaysNextTo(supabase, row.employee_id, row.day);
+  if (near.length) return await stretchSickDay(ctx, row, person, near, via, clicked);
 
   const nowIso = new Date().toISOString();
   const { data: created, error } = await supabase
@@ -431,6 +460,154 @@ async function answerSick(ctx: Ctx, row: any, via: "app" | "slack", clicked?: Sl
 
   await markLogged(ctx, row, person, `✅ Logged as a sick day · ${clockNow()}`, clicked);
   return { ok: true, request_id: created.id };
+}
+
+// ── Sick days in a row (round 13) ───────────────────────────────────
+
+/**
+ * The person's full-day sick days that end on the working day before `day` or
+ * start on the working day after it, earliest first. Half days and part of the
+ * day don't join.
+ */
+async function sickDaysNextTo(supabase: any, employeeId: string, day: string): Promise<any[]> {
+  const before = lastWorkingDayBefore(day);
+  const after = nextWorkingDayAfter(day);
+  const { data, error } = await supabase
+    .from("time_off_requests")
+    .select("id, start_date, end_date, sick_date, note, day_portion, start_day_portion, end_day_portion, start_time")
+    .eq("employee_id", employeeId)
+    .eq("request_type", "sick")
+    .eq("status", "approved")
+    .or(`and(start_date.lte.${after},end_date.gte.${before}),and(sick_date.gte.${before},sick_date.lte.${after})`);
+  if (error) throw new Error(`Could not read sick days: ${error.message}`);
+  return (data ?? [])
+    .filter((r: any) => {
+      if (r.start_time || r.start_day_portion === "pm" || r.end_day_portion === "am") return false;
+      if (r.day_portion && r.day_portion !== "full") return false;
+      const start = r.start_date || r.sick_date;
+      const end = r.end_date || start;
+      return !!start && (end === before || start === after);
+    })
+    .sort((a: any, b: any) => String(a.start_date || a.sick_date).localeCompare(String(b.start_date || b.sick_date)));
+}
+
+/**
+ * Stretches the sick day next to `row.day` to take it in. When the day fills
+ * the gap between two sick days, the later one is folded into the earlier one.
+ * The old Slack messages about them are deleted and sent again with the whole
+ * range, and the calendar event is replaced, so one of each is left.
+ */
+async function stretchSickDay(ctx: Ctx, row: any, person: any, near: any[], via: "app" | "slack", clicked?: SlackRef) {
+  const { supabase } = ctx;
+  const keep = near[0];
+  const folded = near.slice(1);
+  const starts = [row.day, ...near.map((r) => r.start_date || r.sick_date)].sort();
+  const ends = [row.day, ...near.map((r) => r.end_date || r.start_date || r.sick_date)].sort();
+  const start = starts[0];
+  const end = ends[ends.length - 1];
+
+  // Slack: the person's "auto-approved" message and the managers' "New this
+  // week" messages about these sick days go. New ones are sent below.
+  await deleteSickDayMessages(ctx, near.map((r) => r.id));
+
+  // Calendar: the old events go. The new one is made below.
+  let calendarCleared = true;
+  for (const r of near) {
+    const { error } = await supabase.functions.invoke("sync-google-calendar", {
+      body: { request_id: r.id, action: "delete" },
+    });
+    if (error) {
+      console.error(`[servicem8-check] Calendar delete failed for ${r.id}:`, error);
+      if (r.id === keep.id) calendarCleared = false;
+    }
+  }
+
+  const { error: stretchError } = await supabase
+    .from("time_off_requests")
+    .update({ start_date: start, end_date: end, sick_date: start, note: keep.note || folded.find((r) => r.note)?.note || null })
+    .eq("id", keep.id);
+  if (stretchError) throw new Error(`Could not stretch the sick day: ${stretchError.message}`);
+
+  // The sick day folded in: its history moves to the one kept, then it goes.
+  for (const r of folded) {
+    await supabase.from("audit_logs").update({ request_id: keep.id }).eq("request_id", r.id);
+    const { error } = await supabase.from("time_off_requests").delete().eq("id", r.id);
+    if (error) throw new Error(`Could not join the sick days: ${error.message}`);
+  }
+
+  const { error: auditError } = await supabase.from("audit_logs").insert({
+    request_id: keep.id,
+    action_type: "request_edited",
+    actor_type: "staff",
+    actor_id: row.employee_id,
+    details: { request_type: "sick", via, change: `Sick day stretched to ${start} → ${end} (${row.day} added)` },
+  });
+  if (auditError) console.error("[servicem8-check] Audit log insert failed:", auditError);
+
+  // Same as a new sick day: the person and managers are told, now with the
+  // whole range, and the calendar gets one event.
+  const { error: notifyError } = await supabase.functions.invoke("send-slack-notification", {
+    body: { request_id: keep.id, notification_type: "auto_approved_notification" },
+  });
+  if (notifyError) console.error("[servicem8-check] Sick day notification failed:", notifyError);
+  if (calendarCleared) {
+    const { error: calError } = await supabase.functions.invoke("sync-google-calendar", {
+      body: { request_id: keep.id, action: "create" },
+    });
+    if (calError) console.error("[servicem8-check] Calendar sync failed:", calError);
+  } else {
+    console.error(`[servicem8-check] The old calendar event of ${keep.id} is still there, so no second one was added.`);
+  }
+
+  await markLogged(ctx, row, person, `✅ Logged as a sick day · ${clockNow()}`, clicked);
+  return { ok: true, request_id: keep.id, joined: true };
+}
+
+/** Deletes the "auto-approved" and "New this week" Slack messages sent about these sick days. */
+async function deleteSickDayMessages(ctx: Ctx, requestIds: string[]) {
+  const { data: tracked, error } = await ctx.supabase
+    .from("slack_message_tracking")
+    .select("id, slack_channel_or_dm_id, slack_message_ts")
+    .in("request_id", requestIds)
+    .eq("message_type", "auto_approved_notification");
+  if (error) {
+    console.error("[servicem8-check] Could not read the sick day messages:", error);
+    return;
+  }
+  if (!tracked || tracked.length === 0) return;
+  for (const m of tracked) {
+    if (!m.slack_channel_or_dm_id || !m.slack_message_ts) continue;
+    await slack(ctx, "chat.delete", { channel: m.slack_channel_or_dm_id, ts: m.slack_message_ts });
+  }
+  await ctx.supabase.from("slack_message_tracking").delete().in("id", tracked.map((m: any) => m.id));
+}
+
+/**
+ * Runs `work` while holding a lock row in app_settings, so two taps for the
+ * same person run one after the other. A lock left behind (the function
+ * stopped half way) is taken over after two minutes.
+ */
+async function oneAtATime<T>(ctx: Ctx, key: string, work: () => Promise<T>): Promise<T> {
+  const { supabase } = ctx;
+  for (let attempt = 0; attempt < 90; attempt++) {
+    const stamp = new Date().toISOString();
+    const { error } = await supabase.from("app_settings").insert({ key, value: stamp, updated_at: stamp });
+    if (!error) {
+      try {
+        return await work();
+      } finally {
+        await supabase.from("app_settings").delete().eq("key", key).eq("value", stamp);
+      }
+    }
+    if (error.code !== "23505") throw new Error(`Could not start: ${error.message}`);
+    const { data: held } = await supabase.from("app_settings").select("value").eq("key", key).maybeSingle();
+    if (held && Date.now() - Date.parse(held.value) > 120_000) {
+      await supabase.from("app_settings").delete().eq("key", key).eq("value", held.value);
+      continue;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Problem("Another sick day of yours is still being saved. Try again in a minute.");
 }
 
 /** "I was at work": a manager confirms it in Slack. */
@@ -789,6 +966,13 @@ function isWorkingDay(iso: string): boolean {
 function lastWorkingDayBefore(iso: string): string {
   let d = addDaysIso(iso, -1);
   while (!isWorkingDay(d)) d = addDaysIso(d, -1);
+  return d;
+}
+
+/** The working day after `iso` (Monday after a Friday; skips stat holidays). */
+function nextWorkingDayAfter(iso: string): string {
+  let d = addDaysIso(iso, 1);
+  while (!isWorkingDay(d)) d = addDaysIso(d, 1);
   return d;
 }
 
