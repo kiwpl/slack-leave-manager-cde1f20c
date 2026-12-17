@@ -1,3 +1,5 @@
+// v8 – a sick day of several days shows its whole range ("2026-11-09 → 2026-11-11"),
+//      not only its first day
 // v7 – part-of-the-day requests show their times and hours, and are left out of
 //      "Also off those days"
 // v6 – a recorded sick day also tells managers and admins, in their app chat
@@ -129,11 +131,15 @@ Deno.serve(async (req) => {
               : "";
       const halfDaySuffix =
         isHalfDayPm && isHalfDayAm ? ` (${halfDayLabel})` : halfDayLabel ? ` (${halfDayLabel} - Half Day)` : "";
+      // A sick day of several days shows them all, like vacation. Older sick
+      // days only have sick_date.
+      const sickFrom = request.start_date || request.sick_date;
+      const sickTo = request.end_date || sickFrom;
       dateRange =
         partOfDay(request) ||
         (request.request_type === "vacation"
           ? `${request.start_date} → ${request.end_date}${halfDaySuffix}`
-          : (request.sick_date || "N/A") + halfDaySuffix);
+          : (sickFrom ? (sickTo !== sickFrom ? `${sickFrom} → ${sickTo}` : sickFrom) : "N/A") + halfDaySuffix);
       typeLabel = request.request_type === "vacation" ? "🏖️ Vacation" : "🤒 Sick Day";
       specialApprovalNote = request.requires_special_approval
         ? "\n⚠️ _(Requires special approval: within 30 days)_"
