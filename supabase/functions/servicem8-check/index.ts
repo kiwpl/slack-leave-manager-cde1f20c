@@ -1,3 +1,7 @@
+// v3 – Slack buttons work: a press passed on by slack-approval-handler is
+//      accepted when the x-time-off-key header holds the service key. The
+//      Authorization header reaches this function changed, so every press was
+//      refused before (403) and nothing was saved.
 // v2 – the check runs at 8:30 AM Toronto instead of 9:00 AM.
 // v1 – the ServiceM8 clock-on check (mockup round 12, approved).
 //
@@ -18,7 +22,8 @@
 //   "answer"        Time Off page (the person's sign-in): { id, answer: "sick" | "work" }.
 //   "sync_mine"     Time Off page (the person's sign-in) after a request is sent:
 //                   any of their missing days it covers come off the list.
-//   "slack"         slack-approval-handler (service key) when a button in one of
+//   "slack"         slack-approval-handler (service key in the x-time-off-key
+//                   header) when a button in one of
 //                   these Slack messages is pressed.
 //
 // Secrets: SERVICEM8_API_KEY (a ServiceM8 API key with read access), plus the
@@ -75,7 +80,12 @@ Deno.serve(async (req) => {
     if (action === "run") return json(await dailyRun(ctx));
 
     if (action === "slack") {
-      if (!token || token !== serviceKey) return json({ ok: false, error: "Not allowed." }, 403);
+      // Only slack-approval-handler may pass on a button press. It sends the
+      // service key in x-time-off-key, because the Authorization header
+      // arrives changed.
+      const internalKey = req.headers.get("x-time-off-key") || "";
+      const allowed = (!!internalKey && internalKey === serviceKey) || (!!token && token === serviceKey);
+      if (!allowed) return json({ ok: false, error: "Not allowed." }, 403);
       return json(await slackAction(ctx, body));
     }
 

@@ -1,3 +1,5 @@
+// v7 – sick days cover every day from start_date to end_date, like vacation
+//      (a sick day over several days used to show on its first day only)
 // v6 – morning off (end_day_portion "am"): 8:30 AM – 12:30 PM event on the last day
 // v5 – plain local-time dateTime strings + explicit timeZone field (no UTC conversion)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -355,19 +357,11 @@ Deno.serve(async (req) => {
 
       const typeName = request.request_type === "vacation" ? "Vacation" : "Sick Day";
 
-      // First and last day off. Sick days are synced as a single day.
-      const firstDay = normalizeDate(
-        request.request_type === "vacation" ? request.start_date! : request.sick_date!
-      );
-      const lastDay = request.request_type === "vacation"
-        ? normalizeDate(request.end_date!)
-        : firstDay;
-
-      // A multi-day sick request is synced as its first day only, so a morning
-      // off on its last day does not apply to that event.
-      const sickSpansDays = request.request_type === "sick" &&
-        normalizeDate(request.end_date || request.sick_date!) !== firstDay;
-      const morningOff = isHalfDayAm && !sickSpansDays;
+      // First and last day off, for vacation and sick days alike. Older sick
+      // days only have sick_date, so they stay a single day.
+      const firstDay = normalizeDate(request.start_date || request.sick_date!);
+      const lastDay = normalizeDate(request.end_date || firstDay);
+      const morningOff = isHalfDayAm;
 
       // Half-day: timed event in company timezone.
       // Afternoon off = 12:30 PM – 5:00 PM on the first day.
