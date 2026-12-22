@@ -1,6 +1,6 @@
 import { addMonths, eachDayOfInterval, format, parseISO, startOfQuarter } from "date-fns";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { isDayOff } from "@/lib/holidays";
+import { isDayOff, isOfficeHalfDay } from "@/lib/holidays";
 import type { Tables } from "@/integrations/supabase/types";
 
 /**
@@ -17,7 +17,10 @@ export interface FlexLite {
   submitted_at: string;
 }
 
-/** Each working day a request takes, with 0.5 for a half day. Weekends and stat holidays are skipped. */
+/**
+ * Each working day a request takes, with 0.5 for a half day. Weekends and stat
+ * holidays are skipped. An office half day is 0.5 whichever part was asked for.
+ */
 export function dayAmounts(
   start: string,
   end: string,
@@ -37,6 +40,7 @@ export function dayAmounts(
         if (iso === start && startPortion === "pm") amount -= 0.5;
         if (iso === end && endPortion === "am") amount -= 0.5;
       }
+      if (isOfficeHalfDay(d)) amount = 0.5;
       out.push({ date: iso, amount });
     }
   } catch {

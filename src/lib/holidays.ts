@@ -99,6 +99,17 @@ export function isDayOff(d: Date): boolean {
   return isWeekend(d) || !!holidayOn(iso(d));
 }
 
+/**
+ * Office half days, every year ("MM-DD"). The company pays the other half, so
+ * time off on these days never counts as more than half a day.
+ */
+const OFFICE_HALF_DAYS = ["12-24", "12-31"];
+
+/** An office half day that is also a working day (on a weekend it means nothing). */
+export function isOfficeHalfDay(d: Date): boolean {
+  return OFFICE_HALF_DAYS.includes(format(d, "MM-dd")) && !isDayOff(d);
+}
+
 /** "Christmas Day (Dec 25)" or "Boxing Day (observed, Dec 28)". */
 export function holidayLabel(h: Holiday): string {
   const day = format(parseISO(h.date), "MMM d");

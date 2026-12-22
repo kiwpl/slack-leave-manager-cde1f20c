@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { format, parseISO, eachDayOfInterval, addDays } from "date-fns";
-import { holidayLabel, holidayOn, holidaysBetween, isDayOff, type Holiday } from "@/lib/holidays";
+import { dayAmounts } from "@/components/TimeOffSummaryCard";
+import { holidayLabel, holidayOn, holidaysBetween, isDayOff, isOfficeHalfDay, type Holiday } from "@/lib/holidays";
 import { calculateWorkingHours, getLunchOverlapHours, LUNCH_LABEL } from "@/lib/workingHours";
 
 interface RequestSummaryProps {
@@ -43,13 +44,24 @@ function formatDate(dateStr: string): string {
   }
 }
 
-/** Working days from start to end: weekends and Ontario stat holidays don't count. */
+/** Days a request takes, with 0.5 for a half day. */
+function totalDays(start: string, end: string, startPortion: string, endPortion: string): number {
+  return dayAmounts(start, end, startPortion, endPortion).reduce((sum, d) => sum + d.amount, 0);
+}
+
+/** Working days from start to end: weekends and Ontario stat holidays don't count, office half days count 0.5. */
 export function countBusinessDays(start: string, end: string): number {
+  return totalDays(start, end, "full", "full");
+}
+
+/** Office half days from start to end, as "Dec 24". */
+function officeHalfDays(start: string, end: string): string[] {
   try {
-    const days = eachDayOfInterval({ start: parseISO(start), end: parseISO(end) });
-    return days.filter((d) => !isDayOff(d)).length;
+    return eachDayOfInterval({ start: parseISO(start), end: parseISO(end) })
+      .filter(isOfficeHalfDay)
+      .map((d) => format(d, "MMM d"));
   } catch {
-    return 0;
+    return [];
   }
 }
 
@@ -119,7 +131,7 @@ export default function RequestSummary({
 
       const sameDay = startDate === endDate;
       if (partOfDay && sameDay) return partOfDaySummary("vacation", startDate, startTime, endTime);
-      const total = calcTotal(biz, startDayPortion, endDayPortion, sameDay);
+      const total = totalDays(startDate, endDate, startDayPortion, endDayPortion);
 
       if (sameDay) {
         if (startDayPortion === "pm")
@@ -145,7 +157,7 @@ export default function RequestSummary({
 
       const sameDay = startDate === end;
       if (partOfDay && sameDay) return partOfDaySummary("sick", startDate, startTime, endTime);
-      const total = calcTotal(biz, startDayPortion, endDayPortion, sameDay);
+      const total = totalDays(startDate, end, startDayPortion, endDayPortion);
 
       if (sameDay) {
         if (startDayPortion === "pm")
@@ -177,7 +189,19 @@ export default function RequestSummary({
     return parts.join(" ");
   };
 
-  const holidayNote = getHolidayNote();
+  // Vacation and sick days: say why Dec 24 or Dec 31 counts as half a day.
+  const getHalfDayNote = (): string => {
+    const end = endDate || (requestType === "sick" ? startDate : "");
+    if (!requestType || !startDate || !end || startDate > end) return "";
+    if (partOfDay && startDate === end) return ""; // counted in hours
+    const days = officeHalfDays(startDate, end);
+    if (!days.length) return "";
+    return days.length === 1
+      ? `${days[0]} is an office half day, so it counts as half a day.`
+      : `${joinAnd(days)} are office half days, so they count as half a day each.`;
+  };
+
+  const holidayNote = [getHalfDayNote(), getHolidayNote()].filter(Boolean).join(" ");
 
   return (
     <div className="ui-well p-3">
