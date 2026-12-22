@@ -1,3 +1,6 @@
+// v5 – regular days off: someone who is always off on a weekday (say every
+//      Friday) isn't asked about it. Days already flagged come off the list at
+//      the next check.
 // v4 – sick days in a row join (mockup round 13, approved): Sick day on a missing
 //      day right next to a full sick day already logged stretches that sick day
 //      instead of making a new one. Its Slack messages are deleted and sent again
@@ -39,6 +42,8 @@
 //   servicem8_last_run       "YYYY-MM-DD" (written here: today is done)
 //   app_url                  the app's address, for the Slack Vacation button
 //                            (saved by Admin Settings when the check is turned on)
+//   regular_days_off         {"<profile id>": ["Friday"]}: weekdays a person is
+//                            always off (set with SQL; no row = nobody)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -253,7 +258,7 @@ async function dailyRun(ctx: Ctx) {
   if (onClock.size === 0) {
     console.warn(`[servicem8-check] No clock-ons at all on ${day}; nothing flagged.`);
   } else {
-    const noClockOn = checked.filter((p) => !p.m8.some((u) => onClock.has(u)));
+    const noClockOn = checked.filter((p) => !p.m8.some((u) => onClock.has(u)) && !isRegularDayOff(ctx, p.id, day));
     if (noClockOn.length) {
       const reqs = await coveringRequests(supabase, noClockOn.map((p) => p.id), day, day);
       const rows = noClockOn
@@ -298,6 +303,13 @@ async function remindAll(ctx: Ctx): Promise<{ reminded: number; logged: number }
       logged++;
       continue;
     }
+    // Flagged before their regular day off was saved: nothing to answer. If they
+    // said they were at work, a manager still confirms it.
+    if (WAITING.includes(row.status) && isRegularDayOff(ctx, row.employee_id, row.day)) {
+      await markLogged(ctx, row, names.get(row.employee_id), "📅 Regular day off. Nothing to log.");
+      logged++;
+      continue;
+    }
     if (!WAITING.includes(row.status) || row.last_reminded_on === now.date) continue;
     const person = names.get(row.employee_id);
     if (!person?.slack_user_id || !person.active) continue;
@@ -311,6 +323,17 @@ async function remindAll(ctx: Ctx): Promise<{ reminded: number; logged: number }
     reminded++;
   }
   return { reminded, logged };
+}
+
+/** Is `day` a weekday this person is always off (app_settings.regular_days_off)? */
+function isRegularDayOff(ctx: Ctx, employeeId: string, day: string): boolean {
+  try {
+    const daysOff = JSON.parse(ctx.settings.get("regular_days_off") || "{}")[employeeId];
+    return Array.isArray(daysOff) && daysOff.includes(longDay(day).split(",")[0]);
+  } catch {
+    console.error("[servicem8-check] app_settings.regular_days_off isn't valid JSON, so it was ignored.");
+    return false;
+  }
 }
 
 // ── Covered by a request? ───────────────────────────────────────────

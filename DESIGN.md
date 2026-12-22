@@ -127,3 +127,7 @@ Frozen UI decisions. Do not change anything listed here unless Phil asks.
 - Managers' "New this week · <weekday, month day>" message for that sick day is deleted and sent again with the longer range ("Sick days from Monday until Wednesday"). They're pinged each time; only one message is left.
 - My Requests and Manager View show one Sick Day row for the whole range, and Google Calendar shows one bar.
 - The alert's grey line "✅ Logged as a sick day · <time>" and everything from round 12 stay as they are.
+
+## 2026-12-22 · Regular days off
+- ServiceM8 check: a weekday someone is always off (saved in app_settings.regular_days_off, set with SQL) is never a missing day for them. Leaving early was never flagged and still isn't; other days are checked as before.
+- A regular day off that was already flagged comes off the list at the next 8:30 AM check, and its Slack alert's buttons become the grey line "📅 Regular day off. Nothing to log." If they had said "I was at work", a manager still confirms it.
